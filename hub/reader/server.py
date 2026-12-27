@@ -600,7 +600,7 @@ async def api(request):
             return JSONResponse({'token':TOKEN,'categories':CATEGORIES,'counts':counts,'total':total,
                                  'flomo_configured':bool(settings().get('flomo_webhook')) or integrated_flomo_configured(),
                                  'flomo_mode':'webhook' if settings().get('flomo_webhook') else 'integrated' if integrated_flomo_configured() else 'none',
-                                 'import':LAST_IMPORT,'model':os.environ.get('AI_MODEL'),'interval_hours':int(os.environ.get('HUB_INTERVAL_SECONDS','21600'))/3600,
+                                 'import':LAST_IMPORT,'model':os.environ.get('AI_MODEL'),'interval_hours':None,'collection_times':['07:00','13:00','19:00'],'schedule_timezone':'Asia/Shanghai',
                                  'batch_limit':60,'category_limit':15,'freshness_hours':24,
                                  'available_counts':available,'edition':dict(edition) if edition else None})
         if path=='articles':

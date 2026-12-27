@@ -40,7 +40,7 @@ def init():
     state.chmod(0o700)
     settings = state / 'settings.json'
     if not settings.exists():
-        save(settings, json.dumps({'collection_interval_seconds':21600,
+        save(settings, json.dumps({'collection_times':['07:00','13:00','19:00'],'collection_interval_seconds':21600,
             'reader_port':8080, 'engine_port':8789, 'remote_port':8090,
             'creators_enabled':False}, indent=2))
     for source in (ROOT/'hub/config').rglob('*'):
@@ -223,9 +223,14 @@ def serve(args):
         start('reader',core,ROOT/'hub/reader/server.py')
         print('阅见：http://127.0.0.1:'+env['READER_PORT'],flush=True)
         duefile=state/'next-collection.json'
-        try:due=float(json.loads(duefile.read_text())['next_at'])
-        except (OSError,ValueError,KeyError):due=time.time()
+        from hub.schedule import next_slot
+        times=[x.strip() for x in env['HUB_COLLECTION_TIMES'].split(',') if x.strip()]
         interval=max(300,int(env['HUB_INTERVAL_SECONDS']))
+        due=next_slot(time.time(),times) if times else time.time()
+        try:
+            prior=json.loads(duefile.read_text())
+            if prior.get('times')==times:due=float(prior['next_at'])
+        except (OSError,ValueError,KeyError):pass
         while True:
             for proc in children:
                 if proc.poll() is not None:raise RuntimeError('组件退出，请查看 local/hub/logs。')
@@ -233,8 +238,8 @@ def serve(args):
                 log=(state/'logs/collection.log').open('ab');logs.append(log)
                 collect=subprocess.Popen([str(core),'-m','hub.collect'],cwd=ROOT,env=env,stdout=log,stderr=log)
             if collect is not None and collect.poll() is not None:
-                due=time.time()+interval
-                save(duefile,json.dumps({'next_at':due}))
+                due=next_slot(time.time(),times) if times else time.time()+interval
+                save(duefile,json.dumps({'next_at':due,'times':times}))
                 collect=None
             time.sleep(1)
     except KeyboardInterrupt:pass

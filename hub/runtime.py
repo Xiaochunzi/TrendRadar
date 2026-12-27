@@ -43,6 +43,7 @@ def environment():
         'READER_ENGINE_PORT': str(cfg.get('engine_port', 8789)),
         'READER_ENGINE_ENABLED': '1' if cfg.get('creators_enabled') else '0',
         'HUB_INTERVAL_SECONDS': str(cfg.get('collection_interval_seconds', 21600)),
+        'HUB_COLLECTION_TIMES': ','.join(cfg.get('collection_times',['07:00','13:00','19:00'])),
         'DLS_MEDIA_PYTHON': path('media_python', python_in(state / 'venvs/media')),
         'HUB_CREATOR_PYTHON': path('creator_python', python_in(state / 'venvs/creators')),
         'DLS_CREATOR_FETCHER_PYTHON': path('fetcher_python', python_in(state / 'venvs/media')),

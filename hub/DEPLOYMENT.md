@@ -53,9 +53,9 @@ MCP 需支持 `get_format_guide`、`tag_tree`、`memo_search`、`memo_batch_get`
 
 ## 5. 路径、端口和后台运行
 
-`local/hub/settings.json` 可配置 `reader_data`、`creator_data`、`creator_python`（旧运行时接管）、`media_python`、`fetcher_python`、`douyin_crawl`、`reader_port`、`engine_port`、`remote_port`、`creators_enabled`、`collection_interval_seconds`。相对路径以仓库根目录为基准。
+`local/hub/settings.json` 可配置 `reader_data`、`creator_data`、`creator_python`（旧运行时接管）、`media_python`、`fetcher_python`、`douyin_crawl`、`reader_port`、`engine_port`、`remote_port`、`creators_enabled`、`collection_times`（北京时间列表）及备用 `collection_interval_seconds`。相对路径以仓库根目录为基准。
 
-默认 8080（阅读站）、8789（引擎）、8090（公网登录入口），均只绑定回环地址。六小时调度与下次执行时间保存在本机；失败来源不伪装成成功，不用每次刷新新建批次。
+默认 8080（阅读站）、8789（引擎）、8090（公网登录入口），均只绑定回环地址。每日三个固定时间的调度与下次执行时间保存在本机；失败来源不伪装成成功，不用每次刷新新建批次。
 
 ```sh
 python3 -m hub run                   # 前台，Ctrl+C 退出
@@ -101,3 +101,5 @@ Tailscale 命令需要管理员/用户权限取决于安装版本。若使用无
 音频依赖、网盘授权恢复及上传队列见 [AUDIO.md](AUDIO.md)。
 
 单篇 Kindle 部署、发件邮箱核准及发送恢复见 [KINDLE.md](KINDLE.md)。音频当前默认 MP3＋TXT，运行 setup --audio 安装额外依赖，详见 AUDIO.md。
+
+当前新闻采集固定每天北京时间 07:00、13:00、19:00，每日三次。settings.json 的 collection_times 默认 ["07:00","13:00","19:00"]，便携调度用 UTC+8 计算，不受主机时区影响；覆盖环境变量 HUB_COLLECTION_TIMES 可使用逗号分隔时间。空列表保留旧 interval 模式。首次切换忽略旧间隔截止时间，等待下一固定时间；已有同配置计划在休眠恢复后至多补一次，避免重启漂移。旧 Mac 用 LaunchAgent 的 StartCalendarInterval 三个条目，主机时区需保持北京时间。听报跟随成功采集期次在后台生成，完成时间可能稍晚。夜间 19 点到次日 7 点跨度 12 小时，新闻按上次成功游标接续，不硬裁成最近 6 小时。营养与 IMA 独立日报不受此新闻时间表影响。
