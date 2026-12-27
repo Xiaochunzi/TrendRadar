@@ -102,4 +102,7 @@ Tailscale 命令需要管理员/用户权限取决于安装版本。若使用无
 
 单篇 Kindle 部署、发件邮箱核准及发送恢复见 [KINDLE.md](KINDLE.md)。音频当前默认 MP3＋TXT，运行 setup --audio 安装额外依赖，详见 AUDIO.md。
 
-当前新闻采集固定每天北京时间 07:00、13:00、19:00，每日三次。settings.json 的 collection_times 默认 ["07:00","13:00","19:00"]，便携调度用 UTC+8 计算，不受主机时区影响；覆盖环境变量 HUB_COLLECTION_TIMES 可使用逗号分隔时间。空列表保留旧 interval 模式。首次切换忽略旧间隔截止时间，等待下一固定时间；已有同配置计划在休眠恢复后至多补一次，避免重启漂移。旧 Mac 用 LaunchAgent 的 StartCalendarInterval 三个条目，主机时区需保持北京时间。听报跟随成功采集期次在后台生成，完成时间可能稍晚。夜间 19 点到次日 7 点跨度 12 小时，新闻按上次成功游标接续，不硬裁成最近 6 小时。营养与 IMA 独立日报不受此新闻时间表影响。
+当前新闻采集固定每天北京时间 07:00、13:00、19:00，每日三次。settings.json 的 collection_times 默认 ["07:00","13:00","19:00"]，便携调度用 UTC+8 计算，不受主机时区影响；覆盖环境变量 HUB_COLLECTION_TIMES 可使用逗号分隔时间。空列表保留旧 interval 模式。首次切换忽略旧间隔截止时间，等待下一固定时间；已有同配置计划在休眠恢复后至多补一次，避免重启漂移。旧 Mac 使用下文每分钟检查固定时间槽的 LaunchAgent 兼容方案，避免仅配置日历事件却不触发。听报跟随成功采集期次在后台生成，完成时间可能稍晚。夜间 19 点到次日 7 点跨度 12 小时，新闻按上次成功游标接续，不硬裁成最近 6 小时。营养与 IMA 独立日报不受此新闻时间表影响。
+
+
+旧 Mac 的 LaunchAgent 在 user/501 域下实际未触发日历事件（运行计数为 0），因此已改用 StartInterval=60、RunAtLoad=true 唤起 hub/mac_legacy_schedule.py（生产复制为 local/fixed_collection.py）。每分钟唤起只检查状态，新闻仍仅在北京时间 7/13/19 点每槽一次。脚本复用旧 local/run.py，不能在新便携安装上直接代替 hub run。状态保存在 local/schedule/state.json，flock 防重入，只有 collection-complete.json 的成功回执更新后才记 done。失败至少间隔15分钟、每槽最多4次；休眠恢复只补最新槽，不补发所有错过期次。部署首次启用会补最新已到期槽，需在授权范围内。旧 StartCalendarInterval 必须移除，不能同时启用两套采集任务。可用 launchctl print、状态文件、成功回执和网盘独立目录共同验收，只有 plist 正确不代表实际运行。
