@@ -79,6 +79,10 @@ class PortabilityTests(unittest.TestCase):
                 db.execute('CREATE TABLE sample(value)');db.execute('INSERT INTO sample VALUES (3)')
             (nutrition/'papers').mkdir()
             (nutrition/'papers/source.xml').write_text('<article>private evidence cache</article>')
+            audio=folder/'audio';audio.mkdir()
+            with sqlite3.connect(audio/'audio.sqlite3') as db:
+                db.execute('CREATE TABLE sample(value)');db.execute('INSERT INTO sample VALUES (4)')
+            (audio/'files').mkdir();(audio/'files/test.mp3').write_bytes(b'private-audio-cache')
             output=Path(d)/'private.tar.gz'
             cli.backup(SimpleNamespace(output=str(output)))
             with tarfile.open(output) as tar:
@@ -88,6 +92,8 @@ class PortabilityTests(unittest.TestCase):
                 self.assertIn('state/reader/research/text.txt',names)
                 self.assertEqual(names.count('state/reader/nutrition/nutrition.sqlite3'),1)
                 self.assertIn('state/reader/nutrition/papers/source.xml',names)
+                self.assertEqual(names.count('state/reader/audio/audio.sqlite3'),1)
+                self.assertIn('state/reader/audio/files/test.mp3',names)
                 snapshot=tar.extractfile('state/reader/nutrition/nutrition.sqlite3').read()
                 restored=Path(d)/'restored.sqlite3';restored.write_bytes(snapshot)
                 with sqlite3.connect(restored) as db:

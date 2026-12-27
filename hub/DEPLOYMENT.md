@@ -95,3 +95,7 @@ Tailscale 命令需要管理员/用户权限取决于安装版本。若使用无
 - 邮件重复/转写重复：排查旧 launchd/systemd、上游 GitHub Actions 和旧服务是否仍在运行，不同时对同一数据目录启动两套队列。
 
 回归测试：核心环境安装 `pytest httpx`，运行 `python -m unittest discover -s hub/reader -p 'test_*.py'` 和 `python -m unittest discover -s hub/tests`；引擎环境安装 `pytest pytest-asyncio`，运行 `python -m pytest hub/creators/tests/test_capture.py hub/creators/tests/test_capture_quality.py hub/creators/tests/test_creators.py hub/creators/tests/test_subscriptions.py`。不要默认执行旧组件的 `test_local_*`，它们可能要求旧机器的数据路径。
+
+## 中文听报（可选）
+
+音频依赖、网盘授权恢复及上传队列见 [AUDIO.md](AUDIO.md)。

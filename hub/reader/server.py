@@ -455,6 +455,24 @@ def reports_service():
         REPORT_SERVICE=module.Reports(DATA/'research',ai,report_memo)
     return REPORT_SERVICE
 
+AUDIO_SERVICE = None
+
+def audio_service():
+    global AUDIO_SERVICE
+    if AUDIO_SERVICE is None:
+        from types import SimpleNamespace
+        def load(name):
+            spec=importlib.util.spec_from_file_location('yuejian_'+name,HERE/(name+'.py'))
+            module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
+        content=load('audio_content').Content(SimpleNamespace(connect=connect,item=item,generate=generate,
+            ai=ai,foreign_title=foreign_title,CATEGORIES=CATEGORIES),reports_service,nutrition_service)
+        AUDIO_SERVICE=load('audio').Audio(DATA/'audio',content.prepare,content.batches)
+    return AUDIO_SERVICE
+
+async def audio_api(request):return await audio_service().api(request)
+async def audio_script(request):return FileResponse(HERE/'audio.js',media_type='text/javascript')
+async def audio_style(request):return FileResponse(HERE/'audio.css',media_type='text/css')
+
 NUTRITION_SERVICE = None
 
 def nutrition_service():
@@ -664,6 +682,7 @@ async def lifespan(app):
     init(); import_data()
     reports_service().start()
     nutrition_service().start()
+    audio_service().start()
     def loop():
         while not STOP.wait(60): import_data()
     thread=threading.Thread(target=loop,daemon=True); thread.start()
@@ -672,10 +691,11 @@ async def lifespan(app):
     STOP.set(); POOL.shutdown(wait=False,cancel_futures=True)
     reports_service().close()
     nutrition_service().close()
+    audio_service().close()
 
 async def creator_script(request): return FileResponse(HERE/'creators.js',media_type='text/javascript')
 async def creator_style(request): return FileResponse(HERE/'creators.css',media_type='text/css')
-app=Starlette(routes=[Route('/',home),Route('/nutrition.js',nutrition_script),Route('/nutrition.css',nutrition_style),Route('/api/nutrition/{path:path}',nutrition_api,methods=['GET','POST']),Route('/reports.js',research_script),Route('/reports.css',research_style),Route('/api/research/{path:path}',research_api,methods=['GET','POST']),Route('/creators.js',creator_script),Route('/creators.css',creator_style),
+app=Starlette(routes=[Route('/',home),Route('/audio.js',audio_script),Route('/audio.css',audio_style),Route('/api/audio/{path:path}',audio_api,methods=['GET','POST']),Route('/nutrition.js',nutrition_script),Route('/nutrition.css',nutrition_style),Route('/api/nutrition/{path:path}',nutrition_api,methods=['GET','POST']),Route('/reports.js',research_script),Route('/reports.css',research_style),Route('/api/research/{path:path}',research_api,methods=['GET','POST']),Route('/creators.js',creator_script),Route('/creators.css',creator_style),
     Route('/api/media/{path:path}',media,methods=['GET','POST']),
     Route('/api/{path:path}',api,methods=['GET','POST'])],lifespan=lifespan)
 

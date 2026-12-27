@@ -41,3 +41,5 @@ python3 -m hub run
 当前已验证环境是 macOS 12 Intel。核心启动器可在 macOS/Linux/Windows 使用；Linux/Apple Silicon 的音视频依赖提供安装配置，尚未在实体设备验证；Windows 的直播和 ASR 没有完成兼容验证，建议 WSL2/Linux，或先使用新闻功能。不要把“安装命令存在”理解为所有平台均已完成真实转写验收。
 
 本仓库提供代码、公共订阅源和兴趣分类，不提供个人密钥、Cookie、已有笔记、模型文件或 Tailscale 设备身份。
+
+中文听报与百度网盘归档见 [AUDIO.md](AUDIO.md)。

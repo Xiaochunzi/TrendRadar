@@ -78,6 +78,7 @@ def setup(args):
     install = [runner,'pip','install','--python',executable]
     if name == 'core':
         run(install+['-e',ROOT,'-r',ROOT/'hub/requirements-core.lock'],env=env)
+        if getattr(args,'audio',False):run(install+['-r',ROOT/'hub/requirements-audio.txt'],env=env)
     elif name == 'media':
         run(install+['-r',ROOT/'hub/requirements-media.lock'],env=env)
         bindir = state/'media-bin'
@@ -167,6 +168,12 @@ def doctor(args):
              'macOS 安装 Xcode Command Line Tools；Linux 安装 poppler-utils；详见 hub/RESEARCH.md'),
         item('营养阅读自动出刊（可选，尚未验证文献网络）',nutrition_enabled,
              '阅读 hub/NUTRITION.md，设置启用日期后开启 NUTRITION_ENABLED；旧主题只导入排重清单，不迁移旧笔记'),
+        item('中文听报语音依赖（可选）',check_packages(core,['edge_tts'],env) and shutil.which('ffprobe',path=env['PATH']),
+             'python3 -m hub setup --audio；安装包含 ffprobe 的 FFmpeg；见 hub/AUDIO.md'),
+        item('百度网盘上传程序（可选，尚未验证授权）',
+             all((Path(env.get('BAIDU_NETDISK_HOME',str(Path.home()/'.hermes/integrations/baidu-netdisk')))/p).is_file()
+                 for p in ['bridge.py','credentials.json','.venv/bin/python']),
+             '安装兼容的百度网盘本地上传程序并授权；在网页听报网盘中校验，见 hub/AUDIO.md'),
     ]
     ready=False
     if engine.exists():
@@ -318,7 +325,7 @@ def main():
     sub=p.add_subparsers(dest='command',required=True)
     sub.add_parser('init')
     setup_p=sub.add_parser('setup');group=setup_p.add_mutually_exclusive_group()
-    for flag in ('creators','media','asr'):group.add_argument('--'+flag,action='store_true')
+    for flag in ('creators','media','asr','audio'):group.add_argument('--'+flag,action='store_true')
     d=sub.add_parser('doctor');d.add_argument('--strict',action='store_true')
     s=sub.add_parser('run');s.add_argument('--no-collect',action='store_true')
     sub.add_parser('collect');sub.add_parser('prepare-models');sub.add_parser('install-service')
