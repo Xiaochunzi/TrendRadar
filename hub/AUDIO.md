@@ -2,7 +2,7 @@
 
 用户选择百度网盘自身的朗读功能。阅见现在只生成 UTF-8 TXT，不再调用 TTS、不生成或上传新的 MP3。历史 MP3 和文字稿保留，不删除、不重新上传。
 
-网页“听报文稿”支持单篇正文摘要、本期新闻听报、研报日报和营养文章归档。文字保留标题、正文摘要、来源链接和遗漏清单。总结与口语化改写仍复用 DeepSeek / KakouAI，不把标题或 RSS 摘要冒充全文。
+网页“网盘文稿”支持单篇正文摘要、本期新闻听报、研报日报和营养文章归档。文字保留标题、正文摘要、来源链接和遗漏清单。总结与口语化改写仍复用 DeepSeek / KakouAI，不把标题或 RSS 摘要冒充全文。
 
 ## 六小时听报
 
@@ -24,7 +24,7 @@
 
 ## 授权恢复
 
-`errno=-6` 表示未登录，不能单凭这一项断言过期。网页登录后打开“听报文稿 → 百度网盘授权配置”，使用原安装包 README 对应的百度官方 OAuth 入口，确认应用和范围，再将授权结果中的 `access_token` 填入密码框。服务用官方 uinfo 接口校验成功后才原子替换本机 `credentials.json`（0600），不返回 token，也不修改 Hermes 其他配置。失败保留原文件。
+`errno=-6` 表示未登录，不能单凭这一项断言过期。网页登录后打开“网盘文稿 → 百度网盘授权配置”，使用原安装包 README 对应的百度官方 OAuth 入口，确认应用和范围，再将授权结果中的 `access_token` 填入密码框。服务用官方 uinfo 接口校验成功后才原子替换本机 `credentials.json`（0600），不返回 token，也不修改 Hermes 其他配置。失败保留原文件。
 
 不要将 token 发到聊天、命令行参数或仓库。如果百度不再接受原体验应用，需申请自己的开放平台应用并配置公开授权入口。新授权保存后核验待上传文稿；可用 `enable_auto_after_auth=true` 仅在首次成功授权后开启自动期次并清除此标志，否则保留原开关。
 
@@ -39,3 +39,5 @@
 `python3 -m hub backup --output /private/path/backup.tar.gz` 递归备份嵌套 SQLite 和私人文件，妥善保管；百度凭据不在文稿目录或仓库，不自动上传私人配置。
 
 接口保留兼容：`GET /api/audio/status`、`GET /api/audio/script/任务ID`；`POST /api/audio/queue` 参数 kind（article/batch/nutrition/research）、key 和可选 retry；授权为 `POST /api/audio/authorize`。所有写操作沿用 CSRF 与密码网关，禁止直接暴露 reader 端口。
+
+页面不再显示独立听报横幅、音乐符号或音频时长；本期文稿手动归档入口收在“网盘文稿”窗口，后台六小时自动整理保持原配置。
