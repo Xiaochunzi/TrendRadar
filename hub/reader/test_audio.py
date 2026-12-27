@@ -42,25 +42,29 @@ class AudioTests(unittest.TestCase):
         self.fail('worker timeout')
     def test_idempotent_queue_and_cloud_receipt(self):
         key=self.a.enqueue('article','1');job=self.wait(key)
-        self.assertEqual(job['state'],'done');self.assertEqual(self.store.writes,2)
+        self.assertEqual(job['state'],'done');self.assertEqual(self.store.writes,1)
         self.assertEqual(self.a.enqueue('article','1',retry=True),key)
-        self.assertEqual(self.prepares,1);self.assertEqual(self.speaks,1)
+        self.assertEqual(self.prepares,1);self.assertEqual(self.speaks,0)
         transcript=next((self.root/'files'/key).glob('*.txt')).read_text()
         self.assertIn('https://example.org/',transcript)
-    def test_failed_upload_retries_audio_without_recreating(self):
+        self.assertFalse(list((self.root/'files'/key).glob('*.mp3')))
+        self.assertEqual(self.speaks,0)
+        self.assertEqual(set(json.loads(job['remote'])),{'transcript'})
+    def test_failed_upload_retries_document_without_recreating(self):
         self.store.fail=True;key=self.a.enqueue('article','2');job=self.wait(key)
         self.assertEqual(job['state'],'waiting_upload');self.assertTrue(job['sha256'])
         self.store.fail=False;self.a.enqueue('article','2',retry=True);self.assertEqual(self.wait(key)['state'],'done')
-        self.assertEqual(self.prepares,1);self.assertEqual(self.speaks,1)
-    def test_partial_remote_audio_is_not_reuploaded(self):
+        self.assertEqual(self.prepares,1);self.assertEqual(self.speaks,0)
+    def test_uncertain_upload_reconciles_without_duplicate(self):
         ensure=self.store.ensure
-        def sometimes(path,directory):
-            if path.suffix=='.txt':raise ValueError('文字稿暂不可用')
-            return ensure(path,directory)
-        self.store.ensure=sometimes;key=self.a.enqueue('article','3');self.wait(key)
+        def uncertain(path,directory):
+            ensure(path,directory)
+            raise ValueError('上传结果不确定')
+        self.store.ensure=uncertain;key=self.a.enqueue('article','3');self.wait(key)
         self.assertEqual(self.store.writes,1)
         self.store.ensure=ensure;self.a.enqueue('article','3',retry=True)
-        self.assertEqual(self.wait(key)['state'],'done');self.assertEqual(self.store.writes,2)
+        self.assertEqual(self.wait(key)['state'],'done');self.assertEqual(self.store.writes,1)
+        self.assertEqual(self.speaks,0)
     def test_disabled_does_not_queue(self):
         self.config['enabled']=False;self.save()
         with self.assertRaises(ValueError):self.a.enqueue('article','1')
@@ -75,18 +79,18 @@ class AudioTests(unittest.TestCase):
         for key in keys:self.wait(key)
         self.assertEqual(seen,[7]);self.assertEqual(self.prepares,2)
         self.a.tick();self.assertEqual(self.prepares,2)
-    def test_corrupted_local_audio_is_not_uploaded(self):
+    def test_corrupted_local_document_is_not_uploaded(self):
         self.store.fail=True;key=self.a.enqueue('article','4');job=self.wait(key)
         (self.root/'files'/key/job['filename']).write_bytes(b'corrupted')
         self.store.fail=False;self.a.enqueue('article','4',retry=True);job=self.wait(key)
         self.assertEqual(job['state'],'waiting_upload');self.assertEqual(self.store.writes,0)
-    def test_failed_source_does_not_synthesize_or_upload(self):
+    def test_failed_source_does_not_write_or_upload(self):
         def fail(kind,key):raise ValueError('原文不可访问')
         self.a.prepare=fail;key=self.a.enqueue('article','5')
         self.assertEqual(self.wait(key)['state'],'error');self.assertEqual(self.speaks,0)
     def test_plain_removes_markup_and_urls(self):
         self.assertEqual(m.plain('## 标题\n**文字** [来源](https://example.org/)'),'标题\n文字 来源')
-    def test_restart_retains_completed_audio_for_reconciliation(self):
+    def test_restart_retains_document_for_reconciliation(self):
         self.store.fail=True;key=self.a.enqueue('article','6');self.wait(key)
         self.a.pool.shutdown(wait=True)
         with self.a.connect() as db:db.execute("UPDATE jobs SET state='uploading' WHERE id=?",(key,))
@@ -94,7 +98,7 @@ class AudioTests(unittest.TestCase):
         self.a=m.Audio(self.root,self.a.prepare,self.a.batches,synth=self.a.synth,store=self.store)
         self.assertEqual(self.a.item(key)['state'],'waiting_upload')
         self.a.enqueue('article','6',retry=True);self.assertEqual(self.wait(key)['state'],'done')
-        self.assertEqual(self.speaks,1)
+        self.assertEqual(self.speaks,0)
     def test_authorization_activation_is_one_time(self):
         self.config['enable_auto_after_auth']=True;self.save();self.a.batches=lambda start:[]
         self.store.authorize=lambda token:True
@@ -112,6 +116,16 @@ class AudioTests(unittest.TestCase):
         request=SimpleNamespace(method='POST',path_params={'path':'authorize'},json=payload)
         with self.assertRaises(ValueError):m.asyncio.run(self.a.api(request))
         self.assertFalse(self.a.config()['auto_batch'])
+    def test_old_unfinished_mp3_only_uploads_text(self):
+        self.store.fail=True;key=self.a.enqueue('article','7');job=self.wait(key)
+        old=Path(job['filename']).with_suffix('.mp3').name
+        old_path=self.root/'files'/key/old;old_path.write_bytes(b'legacy-mp3-kept')
+        self.a.update(key,filename=old,sha256='legacy-hash',seconds=20)
+        self.store.fail=False;self.a.enqueue('article','7',retry=True);job=self.wait(key)
+        self.assertEqual(job['state'],'done');self.assertTrue(job['filename'].endswith('.txt'))
+        self.assertTrue(old_path.exists());self.assertIsNone(job['seconds'])
+        self.assertTrue(all(name.endswith('.txt') for name in self.store.files))
+        self.assertEqual(self.speaks,0)
 
 
 class BaiduTests(unittest.TestCase):

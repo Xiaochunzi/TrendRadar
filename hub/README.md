@@ -42,4 +42,4 @@ python3 -m hub run
 
 本仓库提供代码、公共订阅源和兴趣分类，不提供个人密钥、Cookie、已有笔记、模型文件或 Tailscale 设备身份。
 
-中文听报与百度网盘归档见 [AUDIO.md](AUDIO.md)。
+中文听报文稿与百度网盘归档见 [AUDIO.md](AUDIO.md)。

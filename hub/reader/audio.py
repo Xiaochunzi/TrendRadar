@@ -1,4 +1,4 @@
-"""Chinese spoken briefs and a durable private cloud outbox. No music or public shares."""
+"""Chinese reading scripts in a durable private cloud outbox. Netdisk handles narration."""
 import asyncio
 import concurrent.futures
 import contextlib
@@ -9,9 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import sqlite3
-import subprocess
 import threading
 import uuid
 
@@ -32,25 +30,11 @@ def plain(text):
     return text.replace('**','').replace('`','').strip()
 
 
-def synthesize(text,path,voice):
-    import edge_tts
-    async def speak():
-        await edge_tts.Communicate(text,voice,connect_timeout=15,receive_timeout=60).save(str(path))
-    asyncio.run(speak())
-    probe=shutil.which('ffprobe') or ('/usr/local/bin/ffprobe' if Path('/usr/local/bin/ffprobe').is_file() else None)
-    if not probe:raise ValueError('缺少 ffprobe，无法核验生成音频；请安装 FFmpeg')
-    result=subprocess.run([probe,'-v','error','-show_entries','format=duration','-of','json',str(path)],
-                          capture_output=True,timeout=30,check=True)
-    seconds=float(json.loads(result.stdout)['format']['duration'])
-    if seconds<=0 or path.stat().st_size<1000:raise ValueError('语音文件不完整，尚未上传')
-    return seconds
-
-
 class Audio:
     def __init__(self,data,prepare,batches,synth=None,store=None):
         self.data=Path(data);self.data.mkdir(parents=True,exist_ok=True);self.data.chmod(0o700)
         self.db=self.data/'audio.sqlite3';self.prepare=prepare;self.batches=batches
-        self.synth=synth or synthesize;self.store=store or store_module.BaiduStore()
+        self.synth=synth;self.store=store or store_module.BaiduStore()
         self.lock=threading.Lock();self.stop=threading.Event();self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=1)
         self.pending=set()
         with self.connect() as db:
@@ -75,7 +59,6 @@ class Audio:
         c.setdefault('auto_batch',False);c.setdefault('start_batch_id',0)
         c.setdefault('voice','zh-CN-XiaoxiaoNeural')
         c.setdefault('remote_root','/来自：mcp_server/阅见听报')
-        if not re.fullmatch(r'zh-CN-[A-Za-z]+Neural',c['voice']):raise ValueError('请配置中文 Edge TTS 声音')
         root=c['remote_root']
         if not root.startswith('/') or '..' in root.split('/') or any(ord(x)<32 for x in root):raise ValueError('无效网盘目录')
         return c
@@ -117,42 +100,39 @@ class Audio:
                 self.update(key,state='preparing')
                 content=self.prepare(job['kind'],job['source_key'])
                 text=plain(content['text'])
-                if not 40<=len(text)<=30000:raise ValueError('听报文字为空或超过单次上限，未生成音频')
+                if not 40<=len(text)<=30000:raise ValueError('听报文字为空或超过单次上限，未生成文稿')
                 self.update(key,title=content['title'],script=text,sources=dump(content.get('sources',[])),omitted=dump(content.get('omitted',[])))
                 job=self.item(key)
             folder=self.data/'files'/key;folder.mkdir(parents=True,exist_ok=True)
-            if not job['filename']:
-                self.update(key,state='speaking')
-                suffix=hashlib.sha256((job['script']+job['voice']).encode()).hexdigest()[:12]
-                title=re.sub(r'[^\w\u3400-\u9fff-]+','-',job['title']).strip('-')[:55]
-                name=dt.datetime.fromisoformat(job['created_at']).astimezone(TZ).strftime('%Y%m%d-%H%M')+'-'+title+'-'+suffix+'.mp3'
-                audio=folder/name;partial=folder/(name+'.part')
-                seconds=self.synth(job['script'],partial,job['voice'])
-                partial.chmod(0o600);partial.replace(audio)
-                sha=hashlib.sha256(audio.read_bytes()).hexdigest()
-                self.update(key,filename=name,seconds=seconds,sha256=sha)
-                job=self.item(key)
-            audio=folder/job['filename']
-            if not audio.is_file() or hashlib.sha256(audio.read_bytes()).hexdigest()!=job['sha256']:
-                raise ValueError('本地音频丢失或校验不符，未上传；请保留记录并排查')
-            transcript=audio.with_suffix('.txt')
             text=job['title']+'\n\n'+job['script']+'\n\n原文与来源：\n'+''.join(
                 f"{s.get('title','')}\n{s.get('url','')}\n" for s in json.loads(job['sources'] or '[]'))
             omitted=json.loads(job['omitted'] or '[]')
             if omitted:text+='\n本期未纳入：\n'+'\n'.join(str(x) for x in omitted)
-            transcript.write_text(text,encoding='utf-8');transcript.chmod(0o600)
+            if not job['filename'] or not job['filename'].endswith('.txt'):
+                suffix=hashlib.sha256((job['script']+job['voice']).encode()).hexdigest()[:12]
+                title=re.sub(r'[^\w\u3400-\u9fff-]+','-',job['title']).strip('-')[:55]
+                name=(Path(job['filename']).with_suffix('.txt').name if job['filename'] else
+                    dt.datetime.fromisoformat(job['created_at']).astimezone(TZ).strftime('%Y%m%d-%H%M')+'-'+title+'-'+suffix+'.txt')
+                transcript=folder/name
+                content=text.encode('utf-8');sha=hashlib.sha256(content).hexdigest()
+                if transcript.exists() and transcript.read_bytes()!=content:
+                    raise ValueError('本地同名文稿内容不同，已停止，未覆盖')
+                tmp=transcript.with_suffix('.tmp');tmp.write_bytes(content);tmp.chmod(0o600);tmp.replace(transcript)
+                self.update(key,filename=name,seconds=None,sha256=sha)
+                job=self.item(key)
+            transcript=folder/job['filename']
+            if not transcript.is_file() or hashlib.sha256(transcript.read_bytes()).hexdigest()!=job['sha256']:
+                raise ValueError('本地文稿丢失或校验不符，未上传；请保留记录并排查')
             day=dt.datetime.fromisoformat(job['created_at']).astimezone(TZ).strftime('%Y-%m-%d')
             directory=self.config()['remote_root'].rstrip('/')+'/'+day
             self.update(key,state='uploading',attempts=job['attempts']+1,last_attempt=now())
-            a=self.store.ensure(audio,directory)
-            self.update(key,remote=dump({'audio':a}))
             t=self.store.ensure(transcript,directory)
-            self.update(key,state='done',error=None,remote=dump({'audio':a,'transcript':t}))
-            manifest=folder/'manifest.json';manifest.write_text(dump({'local_sha256':job['sha256'],'remote_size_verified':True,'audio':a,'transcript':t}),encoding='utf-8');manifest.chmod(0o600)
+            self.update(key,state='done',error=None,remote=dump({'transcript':t}))
+            manifest=folder/'manifest.json';manifest.write_text(dump({'local_sha256':job['sha256'],'remote_size_verified':True,'transcript':t}),encoding='utf-8');manifest.chmod(0o600)
         except Exception as e:
             job=self.item(key)
             # External exception strings can contain signed request URLs.
-            message=str(e) if isinstance(e,ValueError) else '音频处理未完成（'+type(e).__name__+'），文件与进度已保留'
+            message=str(e) if isinstance(e,ValueError) else '文稿处理未完成（'+type(e).__name__+'），文件与进度已保留'
             self.update(key,state='waiting_upload' if job['filename'] else 'error',error=message)
         finally:
             with self.lock:self.pending.discard(key)
@@ -184,7 +164,7 @@ class Audio:
                 c=self.config()
                 with self.connect() as db:rows=db.execute('SELECT * FROM jobs ORDER BY created_at DESC LIMIT 30').fetchall()
                 fields=['id','kind','source_key','title','state','error','seconds','remote','created_at','attempts']
-                return JSONResponse({'enabled':c['enabled'],'auto_batch':c['auto_batch'],'voice':c['voice'],'cloud_configured':self.store.ready(),
+                return JSONResponse({'enabled':c['enabled'],'auto_batch':c['auto_batch'],'output_format':'text','cloud_configured':self.store.ready(),
                     'remote_root':c['remote_root'],'jobs':[{k:r[k] for k in fields} for r in rows]})
             if path.startswith('script/'):
                 r=self.item(path.split('/')[1]);return JSONResponse({k:r[k] for k in ['title','script','sources','omitted']})

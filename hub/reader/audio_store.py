@@ -37,7 +37,7 @@ class BaiduStore:
         return True
 
     def listing(self,directory):
-        if not self.ready():raise ValueError('百度网盘连接未配置，音频保留在本机待上传；见 hub/AUDIO.md')
+        if not self.ready():raise ValueError('百度网盘连接未配置，文稿保留在本机待上传；见 hub/AUDIO.md')
         try:
             token=json.loads((self.home/'credentials.json').read_text())['access_token']
             session=requests.Session();session.trust_env=False
@@ -46,7 +46,7 @@ class BaiduStore:
                 r=session.get('https://pan.baidu.com/rest/2.0/xpan/file',params={
                     'access_token':token,'method':'list','dir':directory,'start':start,'limit':1000},timeout=(10,30))
                 r.raise_for_status();data=r.json();code=data.get('errno',data.get('error_code'))
-                if code in [-6,110,111,20016]:raise ValueError('百度网盘需要重新授权；凭据更新后会继续核验待上传音频')
+                if code in [-6,110,111,20016]:raise ValueError('百度网盘需要重新授权；凭据更新后会继续核验待上传文稿')
                 if code==-9:return []
                 if code!=0:raise ValueError('百度网盘目录读取失败（错误码 '+str(code)+'），未尝试上传')
                 page=data.get('list')
@@ -55,7 +55,7 @@ class BaiduStore:
                 if len(page)<1000:return rows
             raise ValueError('百度网盘目录过大，无法完整核对，未尝试上传')
         except (OSError,KeyError,json.JSONDecodeError,requests.RequestException):
-            raise ValueError('百度网盘连接读取失败；请检查本机授权和网络，音频已保留') from None
+            raise ValueError('百度网盘连接读取失败；请检查本机授权和网络，文稿已保留') from None
 
     def ensure(self,path,directory):
         path=Path(path);target=directory.rstrip('/')+'/'+path.name;size=path.stat().st_size
