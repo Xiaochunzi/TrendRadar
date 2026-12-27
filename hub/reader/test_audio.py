@@ -29,9 +29,9 @@ class AudioTests(unittest.TestCase):
         def prepare(kind,key):
             self.prepares+=1
             return {'title':'界面测试','text':'仅用于自动化验收的口播文本。'*10,'sources':[{'title':'测试','url':'https://example.org/'}]}
-        def speak(text,path,voice):self.speaks+=1;path.write_bytes(b'fake-audio-for-unit-test');return 20
+        def speak(text,path,voice):self.speaks+=1;path.write_bytes(b'fake-audio-for-unit-test'*100);return 20
         self.a=m.Audio(self.root,prepare,lambda start:[7,8],synth=speak,store=self.store)
-        self.config={'enabled':True,'auto_batch':False,'start_batch_id':7}
+        self.config={'enabled':True,'auto_batch':False,'start_batch_id':7,'output_format':'text'}
         self.save()
     def save(self):(self.root/'config.json').write_text(json.dumps(self.config))
     def tearDown(self):self.a.pool.shutdown(wait=True);self.tmp.cleanup()
@@ -126,6 +126,46 @@ class AudioTests(unittest.TestCase):
         self.assertTrue(old_path.exists());self.assertIsNone(job['seconds'])
         self.assertTrue(all(name.endswith('.txt') for name in self.store.files))
         self.assertEqual(self.speaks,0)
+    def test_job_poll_exposes_status_without_private_content(self):
+        key=self.a.enqueue('article','8');self.wait(key)
+        request=SimpleNamespace(method='GET',path_params={'path':'job/'+key})
+        payload=json.loads(m.asyncio.run(self.a.api(request)).body)
+        self.assertEqual(payload['state'],'done');self.assertEqual(payload['source_key'],'8')
+        for private in ['script','remote','sha256','voice']:self.assertNotIn(private,payload)
+    def test_audio_and_text_are_both_verified(self):
+        self.config['output_format']='audio_text';self.save()
+        key=self.a.enqueue('article','9');job=self.wait(key)
+        self.assertEqual(job['state'],'done');self.assertEqual(self.speaks,1)
+        self.assertEqual(set(json.loads(job['remote'])),{'audio','transcript'})
+        self.assertEqual(self.store.writes,2)
+    def test_existing_text_upgrades_without_regenerating_text(self):
+        key=self.a.enqueue('article','10');old=self.wait(key)
+        self.config['output_format']='audio_text';self.save()
+        self.assertEqual(self.a.enqueue('article','10'),key);job=self.wait(key)
+        self.assertEqual(job['sha256'],old['sha256']);self.assertEqual(self.prepares,1)
+        self.assertEqual(self.speaks,1);self.assertEqual(self.store.writes,2)
+        self.assertEqual(job['state'],'done')
+    def test_audio_uncertainty_does_not_resynthesize(self):
+        self.config['output_format']='audio_text';self.save();ensure=self.store.ensure
+        def uncertain(path,directory):
+            result=ensure(path,directory)
+            if path.suffix=='.mp3':raise ValueError('结果不确定')
+            return result
+        self.store.ensure=uncertain;key=self.a.enqueue('article','11');self.wait(key)
+        self.store.ensure=ensure;self.a.enqueue('article','11',retry=True);job=self.wait(key)
+        self.assertEqual(job['state'],'done');self.assertEqual(self.speaks,1);self.assertEqual(self.store.writes,2)
+    def test_speech_failure_keeps_uploaded_text(self):
+        self.config['output_format']='audio_text';self.save();original=self.a.synth
+        def fail(*args):raise ValueError('语音网络不可用')
+        self.a.synth=fail;key=self.a.enqueue('article','12');job=self.wait(key)
+        self.assertEqual(job['state'],'waiting_upload');self.assertEqual(self.store.writes,1)
+        self.a.synth=original;self.a.enqueue('article','12',retry=True)
+        self.assertEqual(self.wait(key)['state'],'done');self.assertEqual(self.prepares,1)
+    def test_speech_chunks_preserve_sentences(self):
+        text='第一段。第二句！\n第三段很长，'+'内容'*400+'。'
+        pieces=m.speech.chunks(text)
+        self.assertTrue(all(len(x)<=380 for x in pieces))
+        self.assertEqual(''.join(pieces),text.replace('\n',''))
 
 
 class BaiduTests(unittest.TestCase):

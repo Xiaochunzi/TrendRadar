@@ -149,6 +149,21 @@ class ReaderTests(unittest.TestCase):
             self.assertEqual(row['collected'],'2026-12-26T16:14')
             self.assertEqual(row['published'],'2026-12-26T16:14+08:00')
             self.assertIsNotNone(row[2])
+    def test_kindle_route_requires_csrf_and_preserves_read_state(self):
+        from starlette.testclient import TestClient
+        from starlette.responses import JSONResponse
+        from unittest.mock import AsyncMock
+        service=Mock();service.api=AsyncMock(return_value=JSONResponse({'job_id':'mock-only'}))
+        client=TestClient(self.m.app,base_url='http://localhost')
+        before=self.m.item(1)['read_at']
+        with patch.object(self.m,'kindle_service',return_value=service):
+            self.assertEqual(client.post('/api/kindle/queue',json={'id':1}).status_code,403)
+            service.api.assert_not_called()
+            self.assertEqual(client.post('/api/kindle/queue',json={'id':1},headers={'X-Reader-Token':self.m.TOKEN,'Origin':'https://other.example'}).status_code,403)
+            response=client.post('/api/kindle/queue',json={'id':1},headers={'X-Reader-Token':self.m.TOKEN})
+            self.assertEqual(response.status_code,200);self.assertEqual(response.json()['job_id'],'mock-only')
+            self.assertEqual(self.m.item(1)['read_at'],before)
+
     def test_private_addresses_and_fake_webhooks_rejected(self):
         with self.assertRaises(ValueError): self.m.public_url('http://127.0.0.1/secret')
         for url in ['http://flomoapp.com/iwh/a','https://evil.test/iwh/a','https://flomoapp.com.evil.test/iwh/a']:

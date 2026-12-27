@@ -32,10 +32,51 @@ function toast(s){$('#toast').textContent=s;$('#toast').hidden=false;clearTimeou
 async function api(path,data){const response=await fetch('/api/'+path,{method:data?'POST':'GET',headers:data?{'Content-Type':'application/json','X-Reader-Token':status.token}:{},body:data?JSON.stringify(data):undefined});let result=await response.json();if(!response.ok)throw new Error(result.error||'暂时无法连接服务');return result}
 function fmt(s){if(!s)return '';const d=new Date(s);return isNaN(d)?String(s).slice(0,16):d.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}
 function nav(){const sum=Object.values(status.counts).reduce((a,b)=>a+b,0);$('#unreadCount').textContent=sum;$('#nav').innerHTML=names.map((n,i)=>`<button data-category="${i?esc(n):''}" class="${category===(i?n:'')?'active':''}"><span class="icon">${icons[i]}</span>${esc(n)}<span class="count">${i?status.counts[n]||0:sum}</span></button>`).join('');$('#heading').textContent=category||'看看世界，发生了什么。';$('#sync').textContent=status.import.error||`本期更新 ${fmt(status.edition?.created_at||status.import.at)} · 每领域先看 15 篇 · 新发现的新闻入本期，延迟内容也补入`;$('#clearWebhook').textContent=status.flomo_mode==='integrated'?'清除独立 API 地址':'移除 flomo 连接';$('#settingsStatus').textContent=status.flomo_mode==='integrated'?'flomo 已连接 · 复用 已配置的归档连接':status.flomo_configured?'flomo 已连接 · API 地址已隐藏':'flomo 尚未连接';}
-async function refreshStatus(){status=await api('status');nav()}
+async function refreshStatus(){status=await api('status');try{const k=await api('kindle/status');for(const j of k.jobs)kindleJobs.set(j.article_id,['queued','preparing','sending'].includes(j.state)?'running':j.state)}catch(e){}nav()}
 async function load(append=false){const epoch=++loadEpoch;if(!append)offset=0;const query=new URLSearchParams({category,state,search:$('#search').value,offset,expanded:append?'1':'0'});const data=await api('articles?'+query);if(epoch!==loadEpoch)return;total=data.total;items=append?items.concat(data.items):data.items;render();$('#more').hidden=items.length>=total;$('#more').textContent=state==='unread'?`本期更多（还有 ${Math.max(0,total-items.length)} 篇）↓`:'加载更多 ↓';}
+
+const kindleJobs=new Map();
+function kindleLabel(id){const s=kindleJobs.get(id);return s==='accepted'?'已提交 Kindle ✓':s==='uncertain'?'Kindle 待核对':s==='running'?'Kindle 处理中…':s==='error'?'重试发送 Kindle':'发送到 Kindle'}
+function kindleDisabled(id){return ['accepted','uncertain','running'].includes(kindleJobs.get(id))}
+function kindleButtons(id){document.querySelectorAll('[data-kindle="'+id+'"]').forEach(b=>{b.textContent=kindleLabel(id);b.disabled=kindleDisabled(id)})}
+async function sendKindle(id){
+ if(kindleDisabled(id))return;
+ kindleJobs.set(id,'running');kindleButtons(id);
+ try{
+  const {job_id}=await api('kindle/queue',{id});toast('正在整理 AI 总结和原文，完成后发送到 Kindle。');
+  const deadline=Date.now()+15*60*1000;
+  while(Date.now()<deadline){
+   const j=await api('kindle/job/'+job_id);
+   if(j.state==='accepted'){kindleJobs.set(id,'accepted');kindleButtons(id);toast('邮件服务器已接受文档，Kindle 入库可能稍有延迟；请留意退信或验证邮件。');return}
+   if(j.state==='uncertain'){kindleJobs.set(id,'uncertain');kindleButtons(id);toast(j.error);return}
+   if(j.state==='error')throw new Error(j.error);
+   await new Promise(resolve=>setTimeout(resolve,2500));
+  }
+  toast('Kindle 仍在后台处理，刷新页面可查看状态。');
+ }catch(e){kindleJobs.set(id,'error');kindleButtons(id);toast(e.message)}
+}
+const manuscripts=new Map();
+function manuscriptLabel(id){const s=manuscripts.get(id);return s==='done'?'朗读稿已保存 ✓':s==='running'?'朗读稿处理中…':s==='error'?'重试朗读稿':'生成朗读稿'}
+function manuscriptButtons(id){document.querySelectorAll('[data-manuscript="'+id+'"]').forEach(b=>{b.textContent=manuscriptLabel(id);b.disabled=manuscripts.get(id)==='running'})}
+async function manuscript(id){
+ if(manuscripts.get(id)==='running')return;
+ manuscripts.set(id,'running');manuscriptButtons(id);
+ try{
+  const {job_id}=await api('audio/queue',{kind:'article',key:String(id),retry:true});
+  toast('已开始整理，音频和文字稿会自动保存。可以继续浏览。');
+  const deadline=Date.now()+15*60*1000;
+  while(Date.now()<deadline){
+   const j=await api('audio/job/'+job_id);
+   if(j.state==='done'){manuscripts.set(id,'done');manuscriptButtons(id);toast('音频和文字稿已保存。');return}
+   if(['error','waiting_upload','interrupted'].includes(j.state))throw new Error(j.error||'文稿暂未保存，可稍后点击重试');
+   await new Promise(resolve=>setTimeout(resolve,2500));
+  }
+  manuscripts.delete(id);manuscriptButtons(id);toast('仍在后台整理，稍后点击可查看处理结果。');
+ }catch(e){manuscripts.set(id,'error');manuscriptButtons(id);toast(e.message)}
+}
+
 function render(){if(!items.length){$('#list').innerHTML=`<div class="empty"><b>${state==='unread'?'此刻，没有待阅读的文章。':'这里还没有文章。'}</b>${state==='unread'?'本期看完就可以了。历史文章在「全部」，不用补读。':'切换筛选条件，或先读一篇感兴趣的文章。'}</div>`;return}
-const groups=category?[category]:status.categories;let html='',n=0;for(const group of groups){const rows=items.filter(a=>a.category===group);if(!rows.length)continue;html+=`<div class="section-title">${esc(group)}<small>${rows.length} ARTICLES</small></div>`;for(const a of rows){n++;html+=`<article class="story" data-id="${a.id}"><span class="number">${String(n).padStart(2,'0')}</span><div><h2><a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.title_zh ? a.title_zh+'（译）' : a.title)}</a></h2><div class="meta"><span class="source">${esc(a.source)}</span><span>${a.source_kind==='news'?'国内热榜':'RSS'}</span><time>${esc(fmt(a.published||a.collected))}</time>${a.has_summary?'<span class="badge">总结已缓存</span>':''}${a.has_translation?'<span class="badge">译文已缓存</span>':''}${a.read_at?'<span>已读</span>':''}</div><div class="actions"><a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">访问原文 ↗</a><button data-action="translation">翻译原文</button><button data-action="summary">AI 总结</button><button data-action="flomo" class="${a.flomo_at?'saved':''}">${a.flomo_at?'已存 flomo ✓':'存到 flomo ＋'}</button><button data-read="${a.read_at?'false':'true'}" class="read">${a.read_at?'恢复未读 ↶':'标为已读 ✓'}</button></div></div></article>`}}
+const groups=category?[category]:status.categories;let html='',n=0;for(const group of groups){const rows=items.filter(a=>a.category===group);if(!rows.length)continue;html+=`<div class="section-title">${esc(group)}<small>${rows.length} ARTICLES</small></div>`;for(const a of rows){n++;html+=`<article class="story" data-id="${a.id}"><span class="number">${String(n).padStart(2,'0')}</span><div><h2><a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.title_zh ? a.title_zh+'（译）' : a.title)}</a></h2><div class="meta"><span class="source">${esc(a.source)}</span><span>${a.source_kind==='news'?'国内热榜':'RSS'}</span><time>${esc(fmt(a.published||a.collected))}</time>${a.has_summary?'<span class="badge">总结已缓存</span>':''}${a.has_translation?'<span class="badge">译文已缓存</span>':''}${a.read_at?'<span>已读</span>':''}</div><div class="actions"><a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">访问原文 ↗</a><button data-action="translation">翻译原文</button><button data-action="summary">AI 总结</button><button data-kindle="${a.id}" title="AI 总结在前，原语言正文在后，发送 EPUB" ${kindleDisabled(a.id)?'disabled':''}>${kindleLabel(a.id)}</button><button data-manuscript="${a.id}" title="将正文中文摘要生成音频和文字稿" ${manuscripts.get(a.id)==='running'?'disabled':''}>${manuscriptLabel(a.id)}</button><button data-action="flomo" class="${a.flomo_at?'saved':''}">${a.flomo_at?'已存 flomo ✓':'存到 flomo ＋'}</button><button data-read="${a.read_at?'false':'true'}" class="read">${a.read_at?'恢复未读 ↶':'标为已读 ✓'}</button></div></div></article>`}}
 $('#list').innerHTML=html;}
 async function mark(id,read){await api('read',{id,read});if(selected?.id===id){selected.read_at=read?'yes':null;$('#modalRead').textContent=read?'恢复未读 ↶':'标为已读 ✓'}await refreshStatus();await load();toast(read?'已读，后续不会再次进入未读列表':'已恢复为未读')}
 function showArticle(a,action){selected=a;$('#readerTitle').textContent=a.title_zh ? a.title_zh+'（译）' : a.title;$('#readerMeta').textContent=a.source+(a.title_zh?' · 原标题：'+a.title:'');$('#original').href=a.url;$('#resultType').textContent=labels[action];$('#result').textContent='';$('#resolve').hidden=true;$('#readerNotice').textContent='';$('#modalRead').textContent=a.read_at?'恢复未读 ↶':'标为已读 ✓';$('#modalSave').textContent=a.flomo_at?'已存 flomo ✓':'存到 flomo ＋';$('#modalSave').disabled=!!a.flomo_at;if(!$('#reader').open)$('#reader').showModal()}
@@ -48,7 +89,7 @@ catch(e){if(epoch!==actionEpoch)return;$('#result').textContent=e.message;$('#re
 function showResult(a,action){selected=a;$('#result').textContent=a[action];$('#readerNotice').textContent=`基于网页提取正文${action==='translation'?'逐段翻译':'生成'} · ${a.ai_model||'DeepSeek'} · ${fmt(a.ai_at)}。提取器可能遗漏网页元素，可对照原文查看。`;$('#modalSave').disabled=!!a.flomo_at;}
 $('#nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;category=b.dataset.category;nav();load().catch(e=>toast(e.message))});
 $('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;state=b.dataset.state;document.querySelectorAll('.tabs button').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-selected',String(x===b))});load().catch(e=>toast(e.message))});
-$('#list').addEventListener('click',e=>{const b=e.target.closest('button'),a=e.target.closest('article');if(!b||!a)return;const id=Number(a.dataset.id);if(b.dataset.action)perform(id,b.dataset.action).catch(e=>toast(e.message));else if(b.dataset.read)mark(id,b.dataset.read==='true').catch(e=>toast(e.message))});
+$('#list').addEventListener('click',e=>{const b=e.target.closest('button'),a=e.target.closest('article');if(!b||!a)return;const id=Number(a.dataset.id);if(b.dataset.kindle)sendKindle(id);else if(b.dataset.manuscript)manuscript(id);else if(b.dataset.action)perform(id,b.dataset.action).catch(e=>toast(e.message));else if(b.dataset.read)mark(id,b.dataset.read==='true').catch(e=>toast(e.message))});
 $('#search').addEventListener('input',()=>{clearTimeout(load.timer);load.timer=setTimeout(()=>load().catch(e=>toast(e.message)),250)});
 $('#more').onclick=()=>{offset=items.length;load(true).catch(e=>toast(e.message))};$('#refresh').onclick=()=>refreshStatus().then(()=>load()).catch(e=>toast(e.message));
 document.querySelectorAll('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close());$('#reader').addEventListener('close',()=>actionEpoch++);

@@ -78,6 +78,7 @@ def setup(args):
     install = [runner,'pip','install','--python',executable]
     if name == 'core':
         run(install+['-e',ROOT,'-r',ROOT/'hub/requirements-core.lock'],env=env)
+        if getattr(args,'audio',False):run(install+['-r',ROOT/'hub/requirements-audio.txt'],env=env)
     elif name == 'media':
         run(install+['-r',ROOT/'hub/requirements-media.lock'],env=env)
         bindir = state/'media-bin'

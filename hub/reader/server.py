@@ -471,6 +471,19 @@ def audio_service():
 
 async def audio_api(request):return await audio_service().api(request)
 
+KINDLE_SERVICE = None
+
+def kindle_service():
+    global KINDLE_SERVICE
+    if KINDLE_SERVICE is None:
+        spec=importlib.util.spec_from_file_location('yuejian_kindle',HERE/'kindle.py')
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        KINDLE_SERVICE=module.Kindle(DATA/'kindle',item,fetch_body,generate)
+    return KINDLE_SERVICE
+
+async def kindle_api(request):return await kindle_service().api(request)
+
+
 NUTRITION_SERVICE = None
 
 def nutrition_service():
@@ -690,10 +703,11 @@ async def lifespan(app):
     reports_service().close()
     nutrition_service().close()
     audio_service().close()
+    if KINDLE_SERVICE is not None:KINDLE_SERVICE.close()
 
 async def creator_script(request): return FileResponse(HERE/'creators.js',media_type='text/javascript')
 async def creator_style(request): return FileResponse(HERE/'creators.css',media_type='text/css')
-app=Starlette(routes=[Route('/',home),Route('/api/audio/{path:path}',audio_api,methods=['GET','POST']),Route('/nutrition.js',nutrition_script),Route('/nutrition.css',nutrition_style),Route('/api/nutrition/{path:path}',nutrition_api,methods=['GET','POST']),Route('/reports.js',research_script),Route('/reports.css',research_style),Route('/api/research/{path:path}',research_api,methods=['GET','POST']),Route('/creators.js',creator_script),Route('/creators.css',creator_style),
+app=Starlette(routes=[Route('/api/kindle/{path:path}',kindle_api,methods=['GET','POST']),Route('/',home),Route('/api/audio/{path:path}',audio_api,methods=['GET','POST']),Route('/nutrition.js',nutrition_script),Route('/nutrition.css',nutrition_style),Route('/api/nutrition/{path:path}',nutrition_api,methods=['GET','POST']),Route('/reports.js',research_script),Route('/reports.css',research_style),Route('/api/research/{path:path}',research_api,methods=['GET','POST']),Route('/creators.js',creator_script),Route('/creators.css',creator_style),
     Route('/api/media/{path:path}',media,methods=['GET','POST']),
     Route('/api/{path:path}',api,methods=['GET','POST'])],lifespan=lifespan)
 

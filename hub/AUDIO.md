@@ -1,26 +1,38 @@
-# 听报文稿存百度网盘
+# 中文朗读稿与音频
 
-用户选择百度网盘自身的朗读功能。阅见现在只生成 UTF-8 TXT，不再调用 TTS、不生成或上传新的 MP3。历史 MP3 和文字稿保留，不删除、不重新上传。
+当前默认生成中文朗读稿 TXT 和 MP3，并在后台一起保存百度网盘。网页每条新闻提供“生成朗读稿”按钮；不添加独立网盘入口、面板或音频横幅。重复点击复用同一任务，关页面不终止后台处理，不改变已读状态。两个文件都核验后才显示已保存。
 
-网页只保留阅读功能，不显示网盘入口、按钮、状态或音频提示。文稿整理、上传、重试和核验均在后台处理；内部接口保留单篇正文摘要、本期新闻听报、研报日报和营养文章归档能力。文字保留标题、正文摘要、来源链接和遗漏清单。总结与口语化改写仍复用 DeepSeek / KakouAI，不把标题或 RSS 摘要冒充全文。
+## 内容与调度
 
-## 六小时听报
+单篇基于提取到的正文生成中文摘要，保留来源链接。本期随原六小时周期更新，每领域最多三条未读新闻、最多十二条。正文不可读时跳过并记录原因，不用 RSS 摘要冒充全文。研报和营养阅读保留内部归档适配。总结和口语整理复用既有 DeepSeek/KakouAI。
 
-随原六小时新闻采集周期更新，每个领域选取最新最多三条未读新闻，最多十二条。正文不可读时跳过，文字稿列出未纳入项和原因，不声称覆盖所有新闻或完成全部跨媒体事件去重。一个固定期次只整理一次，后续个人已读状态不改变已经生成的文稿；生成和上传都不修改已读状态。
+## 安装与配置
 
-## 依赖与配置
+运行 `python3 -m hub setup --audio` 安装核心环境与 `hub/requirements-audio.txt`（edge-tts 7.4.3、imageio-ffmpeg 0.6.0）。系统还需 ffprobe，例如 macOS 用 Homebrew 安装 ffmpeg。合成优先使用 imageio-ffmpeg 的完整编码器，可用 TTS_FFMPEG 指定。Mac 12 的系统精简版 FFmpeg 可能没有 libmp3lame。
 
-文本模式使用正常核心环境，无需 Edge TTS、FFmpeg 或 ffprobe。旧 `setup --audio` 保留兼容，等同安装核心环境。
-
-百度上传程序是独立依赖，不随仓库捆绑。原 Mac 位于 `~/.hermes/integrations/baidu-netdisk/`，包含 `bridge.py`、`credentials.json`、私有 `.venv/bin/python` 和上传 SDK；用 `BAIDU_NETDISK_HOME` 可覆盖目录。新环境需按百度网盘开放平台当前官方流程安装、授权兼容的本地上传程序，不能从 Git 恢复授权；现有个人体验 client ID 不保证长期有效。
-
-默认关闭；启用文件 `READER_DATA/audio/config.json`：
+默认关闭；启用文件 `READER_DATA/audio/config.json`，权限 600：
 
 ```json
-{"enabled":true,"auto_batch":true,"start_batch_id":123,"remote_root":"/来自：mcp_server/阅见听报"}
+{"enabled":true,"auto_batch":true,"start_batch_id":123,"output_format":"audio_text","provider":"edge","voice":"zh-CN-XiaoxiaoNeural","rate":"-5%","pitch":"+0Hz","speed":1.0,"pause_ms":350,"remote_root":"/来自：mcp_server/阅见听报"}
 ```
 
-`start_batch_id` 来自 `reader.sqlite3` 的 `news_batches` 表。填当前期次 ID 从本期起，填下一期 ID 从下期起；首次不要填 0 自动补整个历史。`auto_batch=false` 暂停自动期次，运维仍可调用受保护的后台接口。文件配置覆盖 `AUDIO_ENABLED`，后台每分钟检查新期次，休眠或断网时不保证准点。旧 voice 字段仅兼容历史文件名指纹，不再触发合成。状态 API 的 `output_format=text` 表示只出文字。
+`start_batch_id` 从 reader.sqlite3 的 news_batches 表取本期或下一期，不用 0 补全部历史。auto_batch=false 暂停自动期次。output_format=text 可只出文字；当前用户选择 audio_text。每分钟检查新期次，休眠或离线不保证准点。
+
+## 声音选择
+
+默认 Edge Xiaoxiao 女声，语速 -5%，按句分段、段间停顿 350ms，统一响度后编码 96k MP3。edge-tts 是开源客户端，调用 Microsoft 在线语音服务；待朗读文字会发往该服务，语音模型并非本地开源模型。服务可用性依赖网络和提供方。源码：https://github.com/rany2/edge-tts
+
+可选本地 CPU Kokoro：独立 Python 3.11 环境安装 sherpa-onnx==2.0.4、soundfile，配置 TTS_KOKORO_HOME。该目录包含 .venv/bin/python 和 kokoro-int8-multi-lang-v1_1/。下载官方完整模型包，不替换已有 ASR 环境：
+
+https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2
+
+已验收包 SHA-256：6ea79a9e7384721688b715d0fd4075a057559ca98e82b17760ead993918c777c。校验一致再解压。保留模型包的 LICENSE 和依赖许可；Kokoro 模型 Apache 2.0，sherpa-onnx、espeak 依赖各有许可。配置 provider=kokoro、voice=zf_001、speed=0.97；由 kokoro_tts.py CPU worker 调用，不会悄悄换在线服务。旧 Intel Mac 实测首次 67.33 秒生成 30.24 秒试听，不是实时速度。
+
+官方声音映射：https://k2-fsa.github.io/sherpa/onnx/tts/all/Chinese-English/kokoro-multi-lang-v1_1.html
+
+原版 kokoro-onnx 当前依赖在 macOS 12 上不兼容，因此本机使用 sherpa-onnx，不能伪造平台标签强装。
+
+百度上传是独立依赖：默认 ~/.hermes/integrations/baidu-netdisk/，包含 bridge.py、credentials.json、.venv/bin/python 和上传 SDK。BAIDU_NETDISK_HOME 可覆盖。新机器需要安装和授权兼容上传程序，不能从 Git 恢复凭据。
 
 ## 授权恢复
 
@@ -36,16 +48,8 @@ BaiduStore().authorize(getpass('Baidu access_token: '))
 
 服务用官方 uinfo 接口验证成功后原子替换凭据，失败保留原文件。网页不提供授权表单；运维可用受保护的内部接口核验队列。
 
-## 文件、核验与恢复
+## 文件与恢复
 
-默认网盘目录 `/来自：mcp_server/阅见听报/YYYY-MM-DD/`，文件名含日期、标题和文稿指纹。本机 `READER_DATA/audio/` 保存 SQLite 队列、正文、来源、TXT 文件和 SHA-256 manifest。
+默认云目录为 /来自：mcp_server/阅见听报/YYYY-MM-DD/。本机 READER_DATA/audio/ 保存 SQLite、文稿、来源、TXT、MP3 和 manifest。音频文件名带声音配置指纹；语音选项在排队时快照，已有任务不受后改配置影响。
 
-先落盘再上传；先完整分页检查云端同名文件，路径/大小一致时核验复用，不盲目重传，同名大小不同则停止、不覆盖。远端只核对路径和字节大小，本地 SHA-256 不冒充远端哈希核验。网络或授权失败保留文稿，后台每两小时最多补传一次、至多四次，也可由运维继续核验。重启保留任务；损坏或丢失文件停止上传。
-
-历史已完成 MP3 任务保留原回执，后台回执保留配套 TXT。旧未完成 MP3 任务继续时仅迁移成同名 TXT 上传，原文件保留。
-
-`python3 -m hub backup --output /private/path/backup.tar.gz` 递归备份嵌套 SQLite 和私人文件，妥善保管；百度凭据不在文稿目录或仓库，不自动上传私人配置。
-
-接口保留兼容：`GET /api/audio/status`、`GET /api/audio/script/任务ID`；`POST /api/audio/queue` 参数 kind（article/batch/nutrition/research）、key 和可选 retry；授权为 `POST /api/audio/authorize`。所有写操作沿用 CSRF 与密码网关，禁止直接暴露 reader 端口。
-
-页面不显示网盘或音频相关控件；后台六小时自动整理保持原配置。
+先保存并核验 TXT，再合成和核验 MP3。旧已完成 TXT 缺音频时，点击或后台续传可复用原文稿补音频，不再次 AI 整理。旧 MP3/TXT 不删除、不覆盖。按句缓存合成分段，上传失败复用本地完整音频；先完整分页查云目录，同名同大小复用，不同大小停止。远端核验是路径和字节大小，本地 SHA-256 不能声称是远端哈希。失败保留进度，每两小时补传、最多四次，运维可继续重试。

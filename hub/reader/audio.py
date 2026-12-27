@@ -1,4 +1,4 @@
-"""Chinese reading scripts in a durable private cloud outbox. Netdisk handles narration."""
+"""Chinese narration and text in a durable private cloud outbox."""
 import asyncio
 import concurrent.futures
 import contextlib
@@ -17,6 +17,8 @@ from starlette.responses import JSONResponse
 
 spec=importlib.util.spec_from_file_location('yuejian_audio_store',Path(__file__).with_name('audio_store.py'))
 store_module=importlib.util.module_from_spec(spec);spec.loader.exec_module(store_module)
+spec=importlib.util.spec_from_file_location('yuejian_speech',Path(__file__).with_name('speech.py'))
+speech=importlib.util.module_from_spec(spec);spec.loader.exec_module(speech)
 TZ=dt.timezone(dt.timedelta(hours=8))
 
 
@@ -34,7 +36,7 @@ class Audio:
     def __init__(self,data,prepare,batches,synth=None,store=None):
         self.data=Path(data);self.data.mkdir(parents=True,exist_ok=True);self.data.chmod(0o700)
         self.db=self.data/'audio.sqlite3';self.prepare=prepare;self.batches=batches
-        self.synth=synth;self.store=store or store_module.BaiduStore()
+        self.synth=synth or speech.synthesize;self.store=store or store_module.BaiduStore()
         self.lock=threading.Lock();self.stop=threading.Event();self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=1)
         self.pending=set()
         with self.connect() as db:
@@ -44,6 +46,9 @@ class Audio:
                 state TEXT NOT NULL,error TEXT,title TEXT,script TEXT,sources TEXT,omitted TEXT,
                 voice TEXT NOT NULL,filename TEXT,seconds REAL,sha256 TEXT,remote TEXT,
                 attempts INTEGER NOT NULL DEFAULT 0,last_attempt TEXT,UNIQUE(kind,source_key));''')
+            existing={r[1] for r in db.execute('PRAGMA table_info(jobs)')}
+            for column in ['audio_filename','audio_sha256','audio_options']:
+                if column not in existing:db.execute('ALTER TABLE jobs ADD COLUMN '+column+' TEXT')
             db.execute("UPDATE jobs SET state=CASE WHEN filename IS NOT NULL THEN 'waiting_upload' ELSE 'interrupted' END, error='服务重启，任务已保留' WHERE state IN ('preparing','speaking','uploading','queued')")
         self.db.chmod(0o600)
 
@@ -58,6 +63,14 @@ class Audio:
         c.setdefault('enabled',os.environ.get('AUDIO_ENABLED','0')=='1')
         c.setdefault('auto_batch',False);c.setdefault('start_batch_id',0)
         c.setdefault('voice','zh-CN-XiaoxiaoNeural')
+        c.setdefault('output_format','audio_text');c.setdefault('provider','edge')
+        c.setdefault('rate','-5%');c.setdefault('pitch','+0Hz');c.setdefault('speed',1.0);c.setdefault('pause_ms',350)
+        if c['output_format'] not in ['text','audio_text']:raise ValueError('无效文稿输出格式')
+        if c['provider'] not in ['edge','kokoro']:raise ValueError('无效语音引擎')
+        if c['provider']=='edge' and not re.fullmatch(r'zh-CN-[A-Za-z]+Neural',c['voice']):raise ValueError('请配置普通话声音')
+        if c['provider']=='kokoro' and not re.fullmatch(r'zf_\d{3}',c['voice']):raise ValueError('请配置中文女声音色编号')
+        if not re.fullmatch(r'[+-]\d{1,2}%',c['rate']) or not re.fullmatch(r'[+-]\d{1,2}Hz',c['pitch']):raise ValueError('无效语速或音高')
+        if not 0.8<=float(c['speed'])<=1.2 or not 0<=int(c['pause_ms'])<=1000:raise ValueError('无效朗读节奏')
         c.setdefault('remote_root','/来自：mcp_server/阅见听报')
         root=c['remote_root']
         if not root.startswith('/') or '..' in root.split('/') or any(ord(x)<32 for x in root):raise ValueError('无效网盘目录')
@@ -79,14 +92,19 @@ class Audio:
                 r=db.execute('SELECT * FROM jobs WHERE kind=? AND source_key=?',(kind,key)).fetchone()
                 if r:
                     job=dict(r)
-                    if job['state']=='done' or job['id'] in self.pending:return job['id']
-                    if not retry:return job['id']
+                    has_audio=bool(job['audio_filename'] and json.loads(job['remote'] or '{}').get('audio',{}).get('verified'))
+                    upgrade=job['state']=='done' and c['output_format']=='audio_text' and not has_audio
+                    if (job['state']=='done' and not upgrade) or job['id'] in self.pending:return job['id']
+                    if not retry and not upgrade:return job['id']
                     keyid=job['id']
                 else:
                     keyid=uuid.uuid4().hex
                     db.execute('INSERT INTO jobs(id,kind,source_key,created_at,state,voice) VALUES(?,?,?,?,?,?)',
                                (keyid,kind,key,now(),'queued',c['voice']))
                 db.execute("UPDATE jobs SET state='queued',error=NULL WHERE id=?",(keyid,))
+                if c['output_format']=='audio_text':
+                    options={k:c[k] for k in ['provider','voice','rate','pitch','speed','pause_ms']};options['version']=2
+                    db.execute('UPDATE jobs SET audio_options=COALESCE(audio_options,?) WHERE id=?',(dump(options),keyid))
             self.pending.add(keyid);self.pool.submit(self.work,keyid)
             return keyid
 
@@ -127,8 +145,28 @@ class Audio:
             directory=self.config()['remote_root'].rstrip('/')+'/'+day
             self.update(key,state='uploading',attempts=job['attempts']+1,last_attempt=now())
             t=self.store.ensure(transcript,directory)
-            self.update(key,state='done',error=None,remote=dump({'transcript':t}))
-            manifest=folder/'manifest.json';manifest.write_text(dump({'local_sha256':job['sha256'],'remote_size_verified':True,'transcript':t}),encoding='utf-8');manifest.chmod(0o600)
+            remote={'transcript':t};self.update(key,remote=dump(remote))
+            if self.config()['output_format']=='audio_text':
+                if not job['audio_options']:raise ValueError('缺少语音设置快照，请重新提交任务')
+                options=json.loads(job['audio_options'])
+                if not job['audio_filename']:
+                    self.update(key,state='speaking')
+                    fingerprint=hashlib.sha256(job['audio_options'].encode()).hexdigest()[:10]
+                    name=transcript.stem+'-voice-'+fingerprint+'.mp3';audio=folder/name;partial=folder/(name+'.part')
+                    seconds=self.synth(job['script'],partial,options)
+                    if not partial.is_file() or partial.stat().st_size<1000:raise ValueError('音频文件不完整，未上传')
+                    partial.chmod(0o600);partial.replace(audio)
+                    self.update(key,audio_filename=name,audio_sha256=hashlib.sha256(audio.read_bytes()).hexdigest(),seconds=seconds)
+                    job=self.item(key)
+                audio=folder/job['audio_filename']
+                if not audio.is_file() or hashlib.sha256(audio.read_bytes()).hexdigest()!=job['audio_sha256']:
+                    raise ValueError('本地音频校验不符，未上传；文稿已保留')
+                self.update(key,state='uploading')
+                remote['audio']=self.store.ensure(audio,directory)
+            self.update(key,state='done',error=None,remote=dump(remote))
+            job=self.item(key)
+            manifest=folder/'manifest.json';manifest.write_text(dump({'local_sha256':job['sha256'],
+                'local_audio_sha256':job['audio_sha256'],'remote_size_verified':True,**remote}),encoding='utf-8');manifest.chmod(0o600)
         except Exception as e:
             job=self.item(key)
             # External exception strings can contain signed request URLs.
@@ -164,10 +202,14 @@ class Audio:
                 c=self.config()
                 with self.connect() as db:rows=db.execute('SELECT * FROM jobs ORDER BY created_at DESC LIMIT 30').fetchall()
                 fields=['id','kind','source_key','title','state','error','seconds','remote','created_at','attempts']
-                return JSONResponse({'enabled':c['enabled'],'auto_batch':c['auto_batch'],'output_format':'text','cloud_configured':self.store.ready(),
+                return JSONResponse({'enabled':c['enabled'],'auto_batch':c['auto_batch'],'output_format':c['output_format'],
+                    'provider':c['provider'],'voice':c['voice'],'cloud_configured':self.store.ready(),
                     'remote_root':c['remote_root'],'jobs':[{k:r[k] for k in fields} for r in rows]})
             if path.startswith('script/'):
                 r=self.item(path.split('/')[1]);return JSONResponse({k:r[k] for k in ['title','script','sources','omitted']})
+            if path.startswith('job/'):
+                r=self.item(path.split('/')[1])
+                return JSONResponse({k:r[k] for k in ['id','kind','source_key','title','state','error']})
             raise ValueError('听报接口不存在')
         if path=='authorize':
             p=await request.json()
