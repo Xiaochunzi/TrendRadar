@@ -1,5 +1,6 @@
 """Personal TrendRadar reader. Run inside the existing TrendRadar virtualenv."""
 from __future__ import annotations
+import importlib.util
 import concurrent.futures
 import asyncio
 import contextlib
@@ -432,6 +433,34 @@ def run_job(job_id,article_id,action):
         db.execute('UPDATE jobs SET state=?,error=?,finished=? WHERE id=?',('error' if error else 'done',error,now(),job_id))
     with LOCK: ACTIVE.pop(article_id,None)
 
+REPORT_SERVICE = None
+
+def report_memo(key, content):
+    if not engine_enabled() or not integrated_flomo_configured():
+        raise ValueError('研报保存需要已连接的 Flomo MCP 归档服务')
+    session=requests.Session();session.trust_env=False
+    try:
+        result=session.post(engine_url()+'/api/integration/news-memo',json={
+            'key':hashlib.sha256(key.encode()).hexdigest(),'content':content},timeout=(10,180))
+        if result.status_code!=200:raise ValueError('Flomo 保存未确认')
+        return result.json()
+    except (requests.RequestException,ValueError):
+        raise ValueError('Flomo 保存未确认，可重试核验') from None
+
+def reports_service():
+    global REPORT_SERVICE
+    if REPORT_SERVICE is None:
+        spec=importlib.util.spec_from_file_location('yuejian_reports',HERE/'reports.py')
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        REPORT_SERVICE=module.Reports(DATA/'research',ai,report_memo)
+    return REPORT_SERVICE
+
+async def research_api(request):
+    return await reports_service().api(request)
+
+async def research_script(request):return FileResponse(HERE/'reports.js',media_type='text/javascript')
+async def research_style(request):return FileResponse(HERE/'reports.css',media_type='text/css')
+
 async def home(request): return FileResponse(HERE/'index.html',headers={'Cache-Control':'no-store'})
 
 MEDIA_PATH=re.compile(r'^(creator-settings|creators(?:/[A-Za-z0-9_-]+(?:/scan)?)?|creator-posts(?:/[A-Za-z0-9_-]+/retry)?|'
@@ -619,16 +648,18 @@ async def api(request):
 @contextlib.asynccontextmanager
 async def lifespan(app):
     init(); import_data()
+    reports_service().start()
     def loop():
         while not STOP.wait(60): import_data()
     thread=threading.Thread(target=loop,daemon=True); thread.start()
     title_thread=threading.Thread(target=title_translation_loop,daemon=True); title_thread.start()
     yield
     STOP.set(); POOL.shutdown(wait=False,cancel_futures=True)
+    reports_service().close()
 
 async def creator_script(request): return FileResponse(HERE/'creators.js',media_type='text/javascript')
 async def creator_style(request): return FileResponse(HERE/'creators.css',media_type='text/css')
-app=Starlette(routes=[Route('/',home),Route('/creators.js',creator_script),Route('/creators.css',creator_style),
+app=Starlette(routes=[Route('/',home),Route('/reports.js',research_script),Route('/reports.css',research_style),Route('/api/research/{path:path}',research_api,methods=['GET','POST']),Route('/creators.js',creator_script),Route('/creators.css',creator_style),
     Route('/api/media/{path:path}',media,methods=['GET','POST']),
     Route('/api/{path:path}',api,methods=['GET','POST'])],lifespan=lifespan)
 

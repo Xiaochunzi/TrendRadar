@@ -70,11 +70,17 @@ class PortabilityTests(unittest.TestCase):
             with sqlite3.connect(folder/'reader.sqlite3') as db:
                 db.execute('CREATE TABLE sample(value)');db.execute('INSERT INTO sample VALUES (1)')
             (folder/'settings.json').write_text('{"flomo_webhook":"private"}')
+            research=folder/'research';research.mkdir()
+            with sqlite3.connect(research/'reports.sqlite3') as db:
+                db.execute('CREATE TABLE sample(value)');db.execute('INSERT INTO sample VALUES (2)')
+            (research/'text.txt').write_text('private report cache')
             output=Path(d)/'private.tar.gz'
             cli.backup(SimpleNamespace(output=str(output)))
             with tarfile.open(output) as tar:
                 names=tar.getnames()
                 self.assertIn('state/reader/reader.sqlite3',names)
+                self.assertEqual(names.count('state/reader/research/reports.sqlite3'),1)
+                self.assertIn('state/reader/research/text.txt',names)
                 self.assertFalse(any('settings.json' in n or '.env' in n or 'cookie' in n for n in names))
 
     def test_legacy_configuration_paths_keep_working(self):

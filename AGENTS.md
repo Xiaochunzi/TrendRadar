@@ -17,6 +17,7 @@
 ## 代码与数据边界
 
 - `hub/reader`：网页、新闻阅读和公网登录保护。
+- `hub/reader/reports.py` / `ima_source.py`：IMA 研报、每日分析与正文缓存；部署与旧 Hermes 接管先读 `hub/RESEARCH.md`。验收前保持旧任务运行，确认新流程完整后只暂停指定旧任务；不把整个 Hermes 关掉。
 - `hub/creators`：保留 MIT 许可的博主/转写/Flomo 引擎与适配代码。
 - `hub/config`：去除凭据的公共订阅源与兴趣偏好模板。
 - `local/hub`、`.env.hub`、`output`：本机运行状态，不提交。

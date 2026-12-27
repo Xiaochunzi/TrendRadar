@@ -156,6 +156,10 @@ def doctor(args):
         item('抖音下载器',(Path(env['DLS_CREATOR_CRAWL_PATH'])/'core/douyin_crawler.py').is_file(),'python3 -m hub setup --media'),
         item('抖音登录',bool(env.get('DOUYIN_COOKIE')) or (Path(env['DLS_DATA_DIR'])/'creator-cookie.txt').is_file(),'在网页的博主订阅 → 抖音登录配置填写本人 Cookie'),
         item('Flomo MCP 配置（尚未验证授权）',flomo_ready,'在 .env.hub 配置 FLOMO_MCP_URL / FLOMO_MCP_HEADERS_JSON；详见 hub/DEPLOYMENT.md'),
+        item('IMA 研报授权（可选）',bool((env.get('IMA_CLIENT_ID') and env.get('IMA_API_KEY')) or ((Path.home()/'.config/ima/client_id').is_file() and (Path.home()/'.config/ima/api_key').is_file())),
+             '在 .env.hub 配置 IMA_CLIENT_ID / IMA_API_KEY；授权后设置 IMA_ENABLED=1，详见 hub/RESEARCH.md'),
+        item('IMA PDF 文字提取（可选）',bool(shutil.which('pdftotext') or (sys.platform=='darwin' and shutil.which('swift'))),
+             'macOS 安装 Xcode Command Line Tools；Linux 安装 poppler-utils；详见 hub/RESEARCH.md'),
     ]
     ready=False
     if engine.exists():
@@ -286,15 +290,17 @@ def backup(args):
     with tempfile.TemporaryDirectory() as temp:
         tmp=Path(temp)
         for name,folder in [('reader',Path(env['READER_DATA'])),('creators',Path(env['DLS_DATA_DIR']))]:
-            for src in folder.glob('*.sqlite3'):
-                dst=tmp/name/src.name;dst.parent.mkdir(parents=True,exist_ok=True)
+            for src in folder.rglob('*.sqlite3'):
+                if any(p in ('models','capture-media','backups') for p in src.relative_to(folder).parts):continue
+                dst=tmp/name/src.relative_to(folder);dst.parent.mkdir(parents=True,exist_ok=True)
                 with sqlite3.connect(src) as a,sqlite3.connect(dst) as b:a.backup(b)
         with tarfile.open(out,'w:gz') as tar:
             tar.add(tmp,arcname='state')
             for name,folder in [('reader',Path(env['READER_DATA'])),('creators',Path(env['DLS_DATA_DIR']))]:
                 for child in folder.iterdir() if folder.exists() else []:
                     if child.is_dir() and child.name not in ('models','capture-media'):
-                        tar.add(child,arcname='state/'+name+'/'+child.name)
+                        tar.add(child,arcname='state/'+name+'/'+child.name,
+                            filter=lambda member: None if member.name.endswith(('.sqlite3','.sqlite3-wal','.sqlite3-shm')) else member)
             if (state/'config').exists():tar.add(state/'config',arcname='config')
     out.chmod(0o600)
     print('私人数据库备份已生成；不含密钥、Cookie、模型或待转写音频。恢复步骤见 MIGRATION.md。')
