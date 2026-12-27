@@ -470,8 +470,6 @@ def audio_service():
     return AUDIO_SERVICE
 
 async def audio_api(request):return await audio_service().api(request)
-async def audio_script(request):return FileResponse(HERE/'audio.js',media_type='text/javascript')
-async def audio_style(request):return FileResponse(HERE/'audio.css',media_type='text/css')
 
 NUTRITION_SERVICE = None
 
@@ -695,7 +693,7 @@ async def lifespan(app):
 
 async def creator_script(request): return FileResponse(HERE/'creators.js',media_type='text/javascript')
 async def creator_style(request): return FileResponse(HERE/'creators.css',media_type='text/css')
-app=Starlette(routes=[Route('/',home),Route('/audio.js',audio_script),Route('/audio.css',audio_style),Route('/api/audio/{path:path}',audio_api,methods=['GET','POST']),Route('/nutrition.js',nutrition_script),Route('/nutrition.css',nutrition_style),Route('/api/nutrition/{path:path}',nutrition_api,methods=['GET','POST']),Route('/reports.js',research_script),Route('/reports.css',research_style),Route('/api/research/{path:path}',research_api,methods=['GET','POST']),Route('/creators.js',creator_script),Route('/creators.css',creator_style),
+app=Starlette(routes=[Route('/',home),Route('/api/audio/{path:path}',audio_api,methods=['GET','POST']),Route('/nutrition.js',nutrition_script),Route('/nutrition.css',nutrition_style),Route('/api/nutrition/{path:path}',nutrition_api,methods=['GET','POST']),Route('/reports.js',research_script),Route('/reports.css',research_style),Route('/api/research/{path:path}',research_api,methods=['GET','POST']),Route('/creators.js',creator_script),Route('/creators.css',creator_style),
     Route('/api/media/{path:path}',media,methods=['GET','POST']),
     Route('/api/{path:path}',api,methods=['GET','POST'])],lifespan=lifespan)
 

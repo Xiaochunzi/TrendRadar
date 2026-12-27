@@ -170,7 +170,7 @@ def doctor(args):
         item('百度网盘上传程序（可选，尚未验证授权）',
              all((Path(env.get('BAIDU_NETDISK_HOME',str(Path.home()/'.hermes/integrations/baidu-netdisk')))/p).is_file()
                  for p in ['bridge.py','credentials.json','.venv/bin/python']),
-             '安装兼容的百度网盘本地上传程序并授权；在网页听报网盘中校验，见 hub/AUDIO.md'),
+             '安装兼容的百度网盘本地上传程序并授权；在本机校验授权，见 hub/AUDIO.md'),
     ]
     ready=False
     if engine.exists():
