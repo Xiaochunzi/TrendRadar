@@ -77,5 +77,17 @@ class PortabilityTests(unittest.TestCase):
                 self.assertIn('state/reader/reader.sqlite3',names)
                 self.assertFalse(any('settings.json' in n or '.env' in n or 'cookie' in n for n in names))
 
+    def test_legacy_configuration_paths_keep_working(self):
+        from trendradar.ai import filter as filters, prompt_loader
+        with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{'CONFIG_PATH':str(Path(d)/'local/config.yaml')}):
+            original=Path(d)/'config/custom/ai/legacy.txt';original.parent.mkdir(parents=True)
+            original.write_text('legacy interests')
+            with patch.object(filters,'__file__',str(Path(d)/'trendradar/ai/filter.py')):
+                self.assertEqual(object.__new__(filters.AIFilter).load_interests_content('legacy.txt'),'legacy interests')
+            original=Path(d)/'config/ai_filter/prompt.txt';original.parent.mkdir()
+            original.write_text('[user]\nlegacy prompt')
+            with patch.object(prompt_loader,'_CONFIG_ROOT',Path(d)/'config'):
+                self.assertEqual(prompt_loader.load_prompt_template('prompt.txt','ai_filter'),('','[user]\nlegacy prompt'))
+
 
 if __name__=='__main__':unittest.main()

@@ -34,6 +34,10 @@ def load_prompt_template(
                    if os.environ.get("CONFIG_PATH") else _CONFIG_ROOT)
     config_dir = config_root / config_subdir if config_subdir else config_root
     prompt_path = config_dir / prompt_file
+    if not prompt_path.exists():
+        legacy_dir = _CONFIG_ROOT / config_subdir if config_subdir else _CONFIG_ROOT
+        if (legacy_dir / prompt_file).exists():
+            prompt_path = legacy_dir / prompt_file
 
     if not prompt_path.exists():
         print(f"[{label}] 提示词文件不存在: {prompt_path}")

@@ -95,6 +95,10 @@ class AIFilter:
             filename = configured_file
             interests_path = config_dir / "custom" / "ai" / filename
             if not interests_path.exists():
+                legacy = Path(__file__).parent.parent.parent / "config" / "custom" / "ai" / filename
+                if legacy.exists():
+                    interests_path = legacy
+            if not interests_path.exists():
                 print(f"[AI筛选] 自定义兴趣描述文件不存在: {filename}")
                 print(f"[AI筛选]   已查找: {interests_path}")
                 return None
