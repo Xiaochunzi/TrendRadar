@@ -6,6 +6,7 @@
 供 analyzer、translator、filter 等模块共享使用。
 """
 
+import os
 from pathlib import Path
 from typing import Tuple
 
@@ -29,7 +30,9 @@ def load_prompt_template(
     Returns:
         (system_prompt, user_prompt_template) 元组
     """
-    config_dir = _CONFIG_ROOT / config_subdir if config_subdir else _CONFIG_ROOT
+    config_root = (Path(os.environ["CONFIG_PATH"]).expanduser().resolve().parent
+                   if os.environ.get("CONFIG_PATH") else _CONFIG_ROOT)
+    config_dir = config_root / config_subdir if config_subdir else config_root
     prompt_path = config_dir / prompt_file
 
     if not prompt_path.exists():

@@ -1,0 +1,7 @@
+# 来源与许可
+
+- 仓库上游：sansan0/TrendRadar。上游文件与 LICENSE 保留；`hub/` 是本 fork 的扩展。
+- `hub/creators/src/douyin_live_sense` 与媒体适配器来自用户原 Douyin Live Sense 项目，保留 `hub/creators/LICENSE`（MIT）及作者声明。
+- 抖音抓取依赖 `Xiaochunzi/douyin_crawl` 的固定提交；安装时获取，不将个人 Cookie 或第三方服务凭据一起复制，遵循其许可证与平台使用条件。
+- FunASR、PyTorch、streamget、yt-dlp、FFmpeg 与其他运行库保持各自许可证。仓库只提供版本声明和必要的小范围加载补丁，不分发模型权重或整套第三方二进制。
+- Tailscale 是可选外部组件，由其官方渠道安装；本仓库不包含其客户端二进制、账户登录状态、设备私钥或服务端实现。

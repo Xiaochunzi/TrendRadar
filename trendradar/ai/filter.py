@@ -8,6 +8,7 @@ AI 智能筛选模块
 """
 
 import hashlib
+import os
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -85,7 +86,8 @@ class AIFilter:
         注意：调用方（context.py）已完成 config/timeline 的合并决策，
         此处不再二次读取 filter_config，避免语义冲突。
         """
-        config_dir = Path(__file__).parent.parent.parent / "config"
+        config_dir = (Path(os.environ["CONFIG_PATH"]).expanduser().resolve().parent
+                      if os.environ.get("CONFIG_PATH") else Path(__file__).parent.parent.parent / "config")
         configured_file = interests_file
 
         if configured_file:

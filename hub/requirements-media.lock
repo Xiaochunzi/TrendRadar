@@ -1,0 +1,9 @@
+certifi==2026.11.20
+charset-normalizer==3.5.3
+gmssl==3.2.2
+idna==3.22
+imageio-ffmpeg==0.6.0
+pycryptodomex==3.24.2
+requests==2.34.2
+urllib3==2.8.1
+yt-dlp==2026.12.12

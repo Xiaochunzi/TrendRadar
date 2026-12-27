@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>视频整理与 flomo</title><link rel="stylesheet" href="./creators.css"></head><body>
+<header><div><h1>视频整理与 flomo</h1><p>抖音、B站链接 → 提取文字 → 忠实整理原文 → 保存 flomo</p></div><span id="health" class="badge">连接中</span></header>
+<nav style="padding:15px 4vw;background:white;display:flex;gap:12px;flex-wrap:wrap"><a class="button" href="./">直播订阅</a><a class="button" href="./creators.html">博主更新</a><a class="button primary" href="./capture.html">视频整理与 flomo</a></nav>
+<main><section class="panel"><h2>发送一个链接</h2><form id="submit"><input id="url" required placeholder="粘贴抖音分享文本、抖音视频链接、B站视频链接或 BV 号"><button class="primary">提取并存入 flomo</button></form><p class="muted">抖音直播间链接会开启监听，场次结束后保存；博主主页链接会添加订阅，仅处理此后发布的新视频。B站暂只支持单视频，分P链接按指定分P处理。需要平台登录、权限或验证时会明确提示。</p></section>
+<section class="panel" style="margin-top:20px"><div class="toolbar"><h2 style="margin:0">订阅自动保存</h2><button id="automatic">读取中</button></div><p id="automatic-note" class="muted"></p><p class="muted">只做原文整理：补标点、分段、清理无意义口语重复，保留观点、论述、例子、数字与条件。长内容按原文顺序分条保存，不大幅总结。原稿留在 Mac。历史场次可在直播/博主记录里手动补存。</p></section>
+<section class="panel" style="margin-top:20px"><div class="toolbar"><h2 style="margin:0">处理记录</h2><span id="total" class="muted"></span></div><div id="jobs"></div><div class="pager"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></section></main>
+<div id="notice" role="status"></div><script src="./capture.js?v=1"></script></body></html>

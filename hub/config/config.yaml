@@ -1,0 +1,272 @@
+app:
+  timezone: Asia/Shanghai
+  show_version_update: true
+schedule:
+  enabled: false
+  preset: morning_evening
+platforms:
+  enabled: true
+  api_url: ''
+  sources:
+  - id: toutiao
+    name: 今日头条
+    expected_domain: toutiao.com
+  - id: baidu
+    name: 百度热搜
+    expected_domain: baidu.com
+  - id: wallstreetcn-hot
+    name: 华尔街见闻
+    expected_domain: wallstreetcn.com
+  - id: thepaper
+    name: 澎湃新闻
+    expected_domain: thepaper.cn
+  - id: bilibili-hot-search
+    name: bilibili 热搜
+    expected_domain: bilibili.com
+  - id: cls-hot
+    name: 财联社热门
+    expected_domain: cls.cn
+  - id: ifeng
+    name: 凤凰网
+    expected_domain: ifeng.com
+  - id: tieba
+    name: 贴吧
+    expected_domain: baidu.com
+  - id: weibo
+    name: 微博
+    expected_domain: weibo.com
+  - id: douyin
+    name: 抖音
+    expected_domain: douyin.com
+  - id: zhihu
+    name: 知乎
+    expected_domain: zhihu.com
+rss:
+  enabled: true
+  freshness_filter:
+    enabled: true
+    max_age_days: 1
+  feeds:
+  - id: bbc-world
+    name: BBC 国际头条
+    url: https://feeds.bbci.co.uk/news/world/rss.xml
+    enabled: true
+  - id: guardian-world
+    name: 卫报 国际新闻
+    url: https://www.theguardian.com/world/rss
+    enabled: true
+  - id: nyt-world
+    name: 纽约时报 国际新闻
+    url: https://rss.nytimes.com/services/xml/rss/nyt/World.xml
+    enabled: true
+  - id: autocar
+    name: Autocar 汽车
+    url: https://www.autocar.co.uk/rss
+    enabled: true
+  - id: carscoops
+    name: Carscoops 汽车
+    url: https://www.carscoops.com/feed/
+    enabled: true
+  - id: car-and-driver
+    name: Car and Driver 汽车
+    url: https://www.caranddriver.com/rss/all.xml/
+    enabled: true
+  - id: the-verge
+    name: The Verge 科技与AI
+    url: https://www.theverge.com/rss/index.xml
+    enabled: true
+  - id: ars-technica
+    name: Ars Technica 科技
+    url: https://feeds.arstechnica.com/arstechnica/index
+    enabled: true
+  - id: hacker-news
+    name: Hacker News
+    url: https://hnrss.org/frontpage
+    enabled: true
+  - id: sciencedaily
+    name: ScienceDaily 科学
+    url: https://www.sciencedaily.com/rss/all.xml
+    enabled: true
+  - id: phys-org
+    name: Phys.org 科学
+    url: https://phys.org/rss-feed/
+    enabled: true
+  - id: ruanyifeng
+    name: 阮一峰的网络日志
+    url: http://www.ruanyifeng.com/blog/atom.xml
+    enabled: false
+  - id: yahoo-finance
+    name: 雅虎财经
+    url: https://finance.yahoo.com/news/rssindex
+    enabled: false
+web_search:
+  enabled: false
+  provider: deepseek
+  queries_file: ''
+  query_mode: direct
+  fetch_count: 20
+  max_items_per_topic: 8
+  freshness_days: 7
+  dedup_days: 7
+  min_score: 0.5
+  min_authority: -1
+  allow_unknown_authority: true
+  need_content: false
+  notification_show_snippet: false
+  providers:
+    deepseek:
+      api_key: ''
+      api_base: https://api.deepseek.com
+      localization: ''
+report:
+  mode: current
+  display_mode: keyword
+  sort_by_position_first: false
+  rank_threshold: 5
+  max_news_per_keyword: 0
+filter:
+  method: ai
+  priority_sort_enabled: true
+ai_filter:
+  batch_size: 100
+  batch_interval: 2
+  min_score: 0.7
+  reclassify_threshold: 0.6
+  prompt_file: prompt.txt
+  extract_prompt_file: extract_prompt.txt
+  update_tags_prompt_file: update_tags_prompt.txt
+  interests_file: personal-four-topics.txt
+display:
+  region_order:
+  - new_items
+  - hotlist
+  - rss
+  - web_search
+  - standalone
+  - ai_analysis
+  regions:
+    hotlist: true
+    new_items: false
+    rss: true
+    web_search: true
+    standalone: false
+    ai_analysis: true
+  standalone:
+    platforms:
+    - zhihu
+    - wallstreetcn-hot
+    rss_feeds: []
+    max_items: 20
+notification:
+  enabled: false
+  channels:
+    feishu:
+      webhook_url: ''
+    dingtalk:
+      webhook_url: ''
+    wework:
+      webhook_url: ''
+      msg_type: markdown
+    telegram:
+      bot_token: ''
+      chat_id: ''
+    email:
+      from: ''
+      password: ''
+      to: ''
+      smtp_server: ''
+      smtp_port: ''
+    ntfy:
+      server_url: https://ntfy.sh
+      topic: ''
+      token: ''
+    bark:
+      url: ''
+    slack:
+      webhook_url: ''
+    generic_webhook:
+      webhook_url: ''
+      payload_template: ''
+storage:
+  backend: auto
+  formats:
+    sqlite: true
+    txt: false
+    html: true
+  local:
+    data_dir: output
+    retention_days: 0
+  remote:
+    retention_days: 0
+    endpoint_url: ''
+    bucket_name: ''
+    access_key_id: ''
+    secret_access_key: ''
+    region: ''
+  pull:
+    enabled: false
+    days: 7
+ai:
+  model: deepseek/deepseek-flash
+  api_key: ''
+  api_base: ''
+  timeout: 120
+  temperature: 1.0
+  max_tokens: 5000
+  num_retries: 1
+  fallback_models: []
+ai_analysis:
+  enabled: false
+  language: Chinese
+  prompt_file: ai_analysis_personal.txt
+  mode: follow_report
+  max_news_for_analysis: 150
+  include_rss: true
+  include_web_search: true
+  search_summary_max_chars: 300
+  include_standalone: true
+  include_rank_timeline: true
+ai_translation:
+  enabled: false
+  language: 中文
+  prompt_file: ai_translation_prompt.txt
+  batch_size: 100
+  batch_interval: 2
+  scope:
+    hotlist: false
+    rss: true
+    web_search: false
+    standalone: true
+advanced:
+  debug: false
+  version_check_url: https://raw.githubusercontent.com/sansan0/TrendRadar/refs/heads/master/version
+  mcp_version_check_url: https://raw.githubusercontent.com/sansan0/TrendRadar/refs/heads/master/version_mcp
+  configs_version_check_url: https://raw.githubusercontent.com/sansan0/TrendRadar/refs/heads/master/version_configs
+  crawler:
+    request_interval: 2000
+    use_proxy: false
+    default_proxy: http://127.0.0.1:10801
+  rss:
+    request_interval: 1000
+    timeout: 30
+    use_proxy: false
+    proxy_url: ''
+  web_search:
+    request_interval: 1000
+    timeout: 20
+    max_retries: 2
+    use_proxy: false
+    proxy_url: ''
+  weight:
+    rank: 0.6
+    frequency: 0.3
+    hotness: 0.1
+  max_accounts_per_channel: 3
+  batch_size:
+    default: 4000
+    dingtalk: 20000
+    feishu: 30000
+    bark: 4000
+    slack: 4000
+  batch_send_interval: 3
+  feishu_message_separator: ━━━━━━━━━━━━━━━━

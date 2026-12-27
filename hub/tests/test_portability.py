@@ -1,0 +1,81 @@
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+import tarfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from hub import runtime
+from hub import cli
+
+
+class PortabilityTests(unittest.TestCase):
+    def test_relative_paths_and_environment_override(self):
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{'HUB_STATE_DIR':d,'READER_PORT':'19991'},clear=True):
+            Path(d,'settings.json').write_text(json.dumps({'reader_data':'local/my-reader','engine_port':19992,'creators_enabled':True}))
+            env,_=runtime.environment()
+            self.assertEqual(env['READER_PORT'],'19991')
+            self.assertEqual(env['READER_ENGINE_PORT'],'19992')
+            self.assertEqual(env['READER_ENGINE_ENABLED'],'1')
+            self.assertEqual(env['READER_DATA'],str((runtime.ROOT/'local/my-reader').resolve()))
+            self.assertEqual(env['READER_PROXY'],'')
+            self.assertEqual(env['DLS_MEDIA_PYTHON'],str(runtime.python_in(runtime.state_dir()/'venvs/media')))
+
+    def test_initializer_preserves_existing_preferences(self):
+        with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{'HUB_STATE_DIR':d},clear=True):
+            settings=Path(d,'settings.json');settings.write_text('{"reader_port":19993}')
+            cli.init();cli.init()
+            self.assertEqual(json.loads(settings.read_text())['reader_port'],19993)
+            self.assertTrue(Path(d,'config/custom/ai/personal-four-topics.txt').is_file())
+
+    def test_hermes_optional_and_direct_connections(self):
+        source=runtime.ROOT/'hub/creators/src/douyin_live_sense/capture_clients.py'
+        spec=importlib.util.spec_from_file_location('capture_client_config_test',source)
+        m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+        with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{'DLS_HERMES_HOME':d},clear=True):
+            c,_=m.hermes_config();self.assertEqual(c,{})
+            with patch.dict(os.environ,{'FLOMO_MCP_URL':'https://example.com/mcp','FLOMO_MCP_HEADERS_JSON':'{"Authorization":"Bearer test"}',
+                                      'AI_API_KEY':'test','AI_API_BASE':'https://example.com/v1','AI_MODEL':'openai/deepseek-test'}):
+                c,e=m.hermes_config()
+                self.assertEqual(c['mcp_servers']['flomo']['url'],'https://example.com/mcp')
+                self.assertEqual(c['model']['default'],'deepseek-test')
+                self.assertEqual(c['providers']['hub']['key_env'],'AI_API_KEY')
+
+    def test_same_state_cannot_start_two_supervisors(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'hub.lock';lock=cli.exclusive_lock(path)
+            try:
+                with self.assertRaises(SystemExit):cli.exclusive_lock(path)
+            finally:lock.close()
+            cli.exclusive_lock(path).close()
+
+    def test_interest_and_prompt_follow_config_directory(self):
+        from trendradar.ai.filter import AIFilter
+        from trendradar.ai.prompt_loader import load_prompt_template
+        with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{'CONFIG_PATH':str(Path(d)/'config.yaml')}):
+            p=Path(d)/'custom/ai/personal-four-topics.txt';p.parent.mkdir(parents=True)
+            p.write_text('my four topics')
+            self.assertEqual(object.__new__(AIFilter).load_interests_content(p.name),'my four topics')
+            p=Path(d)/'ai_filter/prompt.txt';p.parent.mkdir()
+            p.write_text('[system]\nsystem text\n[user]\nuser text')
+            self.assertEqual(load_prompt_template('prompt.txt','ai_filter'),('system text','user text'))
+
+    def test_private_backup_uses_sqlite_snapshot_and_excludes_credentials(self):
+        with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{'HUB_STATE_DIR':str(Path(d)/'state')},clear=True):
+            folder=Path(d)/'state/reader';folder.mkdir(parents=True)
+            with sqlite3.connect(folder/'reader.sqlite3') as db:
+                db.execute('CREATE TABLE sample(value)');db.execute('INSERT INTO sample VALUES (1)')
+            (folder/'settings.json').write_text('{"flomo_webhook":"private"}')
+            output=Path(d)/'private.tar.gz'
+            cli.backup(SimpleNamespace(output=str(output)))
+            with tarfile.open(output) as tar:
+                names=tar.getnames()
+                self.assertIn('state/reader/reader.sqlite3',names)
+                self.assertFalse(any('settings.json' in n or '.env' in n or 'cookie' in n for n in names))
+
+
+if __name__=='__main__':unittest.main()

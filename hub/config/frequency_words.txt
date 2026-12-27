@@ -1,0 +1,15 @@
+[GLOBAL_FILTER]
+震惊
+
+[WORD_GROUPS]
+[国际头条]
+/国际|外交|战争|冲突|选举|总统|关税|制裁|联合国|\b(world|war|election|president|tariff|sanction|diplomacy)\b/
+
+[汽车、自动驾驶与AI]
+/汽车|自动驾驶|智驾|无人驾驶|人工智能|大模型|特斯拉|比亚迪|\b(AI|Tesla|Waymo|FSD|robotaxi|autonomous|automotive|vehicle|car|EV|LLM|OpenAI|DeepSeek|Anthropic)\b/
+
+[科技新闻]
+/科技|芯片|半导体|软件|互联网|\b(technology|chip|semiconductor|software|computing|Apple|Google|Microsoft|Nvidia)\b/
+
+[科学新闻]
+/科学|研究|物理|天文|航天|基因|量子|\b(science|research|physics|space|astronomy|quantum|climate|biology)\b/

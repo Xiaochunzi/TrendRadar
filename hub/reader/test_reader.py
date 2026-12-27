@@ -1,0 +1,114 @@
+"""Regression tests: durable read state, ingestion dedup, full-body gating, flomo idempotency."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch,Mock
+
+class ReaderTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.root=Path(self.temp.name)
+        self.env=patch.dict(os.environ,{'TRENDRADAR_ROOT':str(self.root),'READER_DATA':str(self.root/'reader')})
+        self.env.start()
+        spec=importlib.util.spec_from_file_location('reader_test_module',Path(__file__).with_name('server.py'))
+        self.m=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.m);self.m.init()
+        with self.m.connect() as db:
+            db.execute('INSERT INTO articles(url,title,source,category,collected,last_seen,source_kind) VALUES(?,?,?,?,?,?,?)',
+                       ('https://example.com/story','Sample','BBC',self.m.CATEGORIES[0],self.m.now(),self.m.now(),'rss'))
+        self.id=1
+    def tearDown(self):
+        self.m.POOL.shutdown(wait=True);self.env.stop();self.temp.cleanup()
+    def test_tracking_removed_but_meaningful_query_kept(self):
+        self.assertEqual(self.m.canonical('https://example.com/a?story=1&utm_source=rss#top'),'https://example.com/a?story=1')
+        self.assertNotEqual(self.m.canonical('https://example.com/?id=1'),self.m.canonical('https://example.com/?id=2'))
+    def test_read_survives_reimport_and_restart(self):
+        path=self.root/'output/rss/2026-12-26.db';path.parent.mkdir(parents=True)
+        src=sqlite3.connect(path)
+        src.executescript('CREATE TABLE rss_items(title,url,feed_id,published_at,first_crawl_time);CREATE TABLE rss_feeds(id,name);')
+        src.execute('INSERT INTO rss_feeds VALUES(?,?)',('bbc-world','BBC'))
+        src.execute('INSERT INTO rss_items VALUES(?,?,?,?,?)',('New title','https://example.com/story?utm_source=feed','bbc-world','2026-12-26','12:00'))
+        src.commit()
+        with self.m.connect() as db: db.execute('UPDATE articles SET read_at=? WHERE id=1',('read yesterday',))
+        self.m.import_data();self.assertIsNone(self.m.LAST_IMPORT['error'])
+        src.execute('INSERT INTO rss_items VALUES(?,?,?,?,?)',('New story','https://example.com/other','bbc-world','2026-12-26','18:00'))
+        src.commit();src.close();self.m.import_data();self.m.init()
+        with self.m.connect() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM articles').fetchone()[0],2)
+            self.assertEqual(db.execute('SELECT read_at FROM articles WHERE id=1').fetchone()[0],'read yesterday')
+    def test_flomo_single_post_and_format(self):
+        self.m.SETTINGS.write_text(json.dumps({'flomo_webhook':'https://flomoapp.com/iwh/test/secret/'}))
+        response=Mock(status_code=200);response.json.return_value={'code':0,'data':{'id':42}}
+        session=Mock();session.post.return_value=response
+        with patch.object(self.m,'generate',return_value='这是一条基于正文的总结。'),patch.object(self.m.requests,'Session',return_value=session):
+            self.m.save_flomo(1);self.m.save_flomo(1)
+        self.assertEqual(session.post.call_count,1)
+        content=session.post.call_args.kwargs['json']['content']
+        self.assertIn('https://example.com/story',content);self.assertIn('#Resources/trendradar',content)
+        self.assertEqual(self.m.item(1)['flomo_state'],'saved')
+    def test_uncertain_post_never_retried_automatically(self):
+        self.m.SETTINGS.write_text(json.dumps({'flomo_webhook':'https://flomoapp.com/iwh/test/secret/'}))
+        session=Mock();session.post.side_effect=self.m.requests.Timeout()
+        with patch.object(self.m,'generate',return_value='summary'),patch.object(self.m.requests,'Session',return_value=session):
+            with self.assertRaises(ValueError): self.m.save_flomo(1)
+            with self.assertRaises(ValueError): self.m.save_flomo(1)
+        self.assertEqual(session.post.call_count,1);self.assertEqual(self.m.item(1)['flomo_state'],'uncertain')
+    def test_missing_body_never_calls_ai_or_flomo(self):
+        with patch.object(self.m,'fetch_body',side_effect=ValueError('正文不可用')),patch.object(self.m,'ai') as ai:
+            with self.assertRaises(ValueError): self.m.generate(1,'summary')
+            ai.assert_not_called()
+    def test_summary_cached(self):
+        with self.m.connect() as db: db.execute('UPDATE articles SET summary=? WHERE id=1',('cached',))
+        with patch.object(self.m,'fetch_body') as fetch:
+            self.assertEqual(self.m.generate(1,'summary'),'cached');fetch.assert_not_called()
+    def test_batch_preserves_overflow_and_read_state(self):
+        with self.m.connect() as db:
+            for category in self.m.CATEGORIES:
+                for i in range(20):
+                    db.execute('INSERT INTO articles(url,title,source,category,collected,last_seen,published,source_kind,discovered_at) VALUES(?,?,?,?,?,?,?,?,?)',
+                        (f'https://example.com/{category}/{i}','Recent','RSS',category,self.m.now(),self.m.now(),self.m.now(),'rss',self.m.now()))
+        self.m.refresh_news_batch('first')
+        with self.m.connect() as db:
+            first=self.m.recent_batch(db)
+            self.assertEqual(len(first),80)
+            db.execute('UPDATE articles SET read_at=? WHERE id=?',(self.m.now(),first[0]['id']))
+            after=self.m.recent_batch(db)
+            self.assertEqual(len(after),79)
+            self.assertEqual({r['id'] for r in after},{r['id'] for r in first[1:]})
+    def test_discovery_cursor_keeps_delayed_articles_after_sleep(self):
+        self.m.refresh_news_batch('initial')
+        yesterday=(self.m.datetime.now(self.m.timezone.utc)-self.m.timedelta(hours=30)).isoformat()
+        delayed=(self.m.datetime.now(self.m.timezone.utc)-self.m.timedelta(hours=12)).isoformat()
+        with self.m.connect() as db:
+            db.execute('UPDATE news_batches SET cursor=?',(yesterday,))
+            db.execute('INSERT INTO articles(url,title,source,category,collected,last_seen,published,source_kind,discovered_at) VALUES(?,?,?,?,?,?,?,?,?)',
+                ('https://example.com/delayed','Delayed','RSS',self.m.CATEGORIES[0],self.m.now(),self.m.now(),yesterday,'rss',delayed))
+        self.m.refresh_news_batch('success-after-sleep')
+        with self.m.connect() as db:
+            ids={r['id'] for r in self.m.recent_batch(db)}
+            delayed_id=db.execute("SELECT id FROM articles WHERE url='https://example.com/delayed'").fetchone()[0]
+            self.assertIn(delayed_id,ids)
+            count=db.execute('SELECT count(*) FROM news_batches').fetchone()[0]
+        self.m.refresh_news_batch('success-after-sleep')
+        with self.m.connect() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM news_batches').fetchone()[0],count)
+        self.m.refresh_news_batch('next-success')
+        with self.m.connect() as db: self.assertEqual(len(self.m.recent_batch(db)),0)
+    def test_legacy_hotlist_hour_dash_minute_migration(self):
+        with self.m.connect() as db:
+            db.execute("INSERT INTO articles(url,title,source,category,collected,last_seen,published,source_kind) VALUES('https://example.com/hot','Hot','baidu',?,'2026-12-26T16-14','2026-12-26','16-14','news')",(self.m.CATEGORIES[0],))
+        self.m.init()
+        with self.m.connect() as db:
+            row=db.execute("SELECT collected,published,julianday(collected,'-8 hours') FROM articles WHERE url='https://example.com/hot'").fetchone()
+            self.assertEqual(row['collected'],'2026-12-26T16:14')
+            self.assertEqual(row['published'],'2026-12-26T16:14+08:00')
+            self.assertIsNotNone(row[2])
+    def test_private_addresses_and_fake_webhooks_rejected(self):
+        with self.assertRaises(ValueError): self.m.public_url('http://127.0.0.1/secret')
+        for url in ['http://flomoapp.com/iwh/a','https://evil.test/iwh/a','https://flomoapp.com.evil.test/iwh/a']:
+            with self.assertRaises(ValueError): self.m.validate_flomo(url)
+
+if __name__=='__main__': unittest.main(verbosity=2)

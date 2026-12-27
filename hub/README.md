@@ -1,0 +1,40 @@
+# 阅见 · 信息收集站
+
+这是叠加在 TrendRadar 上的个人信息工作台。上游 TrendRadar 的代码与使用方法继续保留。
+
+- 国际头条、汽车/自动驾驶/AI、科技、科学四领域；包含国内热榜与海外 RSS。
+- 默认六小时采集一次；首页各领域先显示 15 篇，可展开更多；按新发现 URL 建批次，已读不再重复展示。
+- 原文链接、正文提取、中文翻译、AI 总结、存入 Flomo。摘要存入 Flomo 时保留原文链接及 `#Resources/trendradar`。
+- 抖音博主订阅、B站/抖音单视频、普通话本机转写、忠实全文整理、Flomo 分段归档与去重。
+- 原直播订阅与历史文字稿；直播功能受平台、登录和音视频依赖限制。
+- 可选公网登录入口，可连接 Tailscale Funnel 或自己的反向代理。
+
+## 从新环境开始
+
+需要 Git 和 uv。命令在仓库根目录运行；`python3` 只需是支持本启动器的 Python 3.11+（Windows 可使用 `python`）。uv 会分别创建 Python 3.12 的新闻环境及 Python 3.11 的博主环境。
+
+```sh
+git clone https://github.com/Xiaochunzi/TrendRadar.git
+cd TrendRadar
+python3 -m hub init
+python3 -m hub setup
+# 本地编辑 .env.hub，填写自己的 AI_API_KEY，核实 kakouai 的地址与模型名称
+python3 -m hub setup --creators
+python3 -m hub setup --media
+python3 -m hub setup --asr
+python3 -m hub prepare-models
+python3 -m hub doctor --strict
+python3 -m hub run
+```
+
+打开 `http://127.0.0.1:8080`。首次采集需要时间；可以在 `local/hub/logs/collection.log` 查看进度。`run` 会管理网页、已启用的博主组件和六小时采集调度。
+
+仅体验新闻网页可只运行 `init`、`setup`、`run`。缺少 AI、Cookie、模型或 Flomo 时，不会伪造成功；`doctor` 会列出具体缺项。
+
+完整部署、平台支持及公网访问见 [DEPLOYMENT.md](DEPLOYMENT.md)。迁移现有数据见 [MIGRATION.md](MIGRATION.md)。让 AI 接手安装时，让它先阅读仓库根目录的 `AGENTS.md` 和这两个文档。
+
+## 支持边界
+
+当前已验证环境是 macOS 12 Intel。核心启动器可在 macOS/Linux/Windows 使用；Linux/Apple Silicon 的音视频依赖提供安装配置，尚未在实体设备验证；Windows 的直播和 ASR 没有完成兼容验证，建议 WSL2/Linux，或先使用新闻功能。不要把“安装命令存在”理解为所有平台均已完成真实转写验收。
+
+本仓库提供代码、公共订阅源和兴趣分类，不提供个人密钥、Cookie、已有笔记、模型文件或 Tailscale 设备身份。

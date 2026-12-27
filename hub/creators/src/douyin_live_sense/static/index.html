@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>直播监听守卫 · ValuSense</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <button id="menu-toggle" class="menu-toggle" type="button" aria-label="打开菜单" aria-expanded="false" aria-controls="site-menu">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path class="menu-open-icon" d="M4 6h16M4 12h16M4 18h16" />
+        <path class="menu-close-icon" d="m6 6 12 12M18 6 6 18" />
+      </svg>
+    </button>
+    <div id="menu-backdrop" class="menu-backdrop" aria-hidden="true"></div>
+    <nav id="site-menu" class="menu-drawer" aria-label="主菜单" aria-hidden="true" inert>
+      <strong class="drawer-heading">菜单</strong>
+      <a href="#/home" id="nav-home">ValuSense</a>
+      <a href="#/queue" id="nav-queue">分析队列 <span id="queue-badge">0</span></a>
+    </nav>
+    <header class="topbar">
+      <a class="brand" href="#/home" aria-label="ValuSense 首页"
+        ><span class="brand-icon">◉</span> ValuSense<span class="brand-note"
+          >直播监听守卫</span
+        ></a
+      ><span class="local-label"><i></i> 本机运行 · 音频留在本地</span>
+    </header>
+    <main>
+      <p id="page-error" class="notice" role="alert" hidden></p>
+      <div id="home-view">
+      <section class="intro">
+        <div class="eyebrow">DOUYIN LIVE / AUDIO GUARD</div>
+        <h1>开播即记录，<br class="mobile-only" />每一段声音都有迹可循。</h1>
+        <p>
+          持续守卫一个直播间，自动等待开播与恢复连接，将音频按场次保存在本机。
+        </p>
+      </section>
+      <section class="monitor-card" aria-labelledby="monitor-heading">
+        <div class="card-heading">
+          <h2 id="monitor-heading">直播间守卫</h2>
+          <span id="state" class="badge" aria-live="polite">正在连接服务</span>
+        </div>
+        <form id="monitor-form">
+          <label for="room">直播间 ID 或链接</label>
+          <div class="input-row">
+            <input
+              id="room"
+              name="room"
+              value="123456789"
+              placeholder="例如 123456789 或抖音直播链接"
+              required
+              maxlength="2048"
+              autocomplete="off"
+            /><button id="start" type="submit" class="primary">
+              开启守卫 <span>→</span></button
+            ><button id="stop" type="button" class="secondary" disabled>
+              停止
+            </button>
+          </div>
+          <label class="analysis-switch" for="realtime">
+            <input id="realtime" type="checkbox" /> 实时生成普通话记录
+            <small>默认手动；中途开启会先补分析本场次之前保存的音频。</small>
+          </label>
+        </form>
+        <div id="notice" class="notice" role="alert" hidden></div>
+        <div class="live-summary">
+          <span id="connection-dot" class="connection-dot"></span>
+          <div>
+            <strong id="anchor">准备开始监听</strong>
+            <p id="live-title">
+              输入直播间，开启后可关闭此网页；本机服务需要保持运行。
+            </p>
+          </div>
+          <span id="retry" class="retry"></span>
+        </div>
+        <div class="metrics">
+          <div>
+            <span>当前场次采集时长</span><strong id="duration">00:00:00</strong>
+          </div>
+          <div>
+            <span>已保存音频段</span
+            ><strong id="segment-count">0 <small>段</small></strong>
+          </div>
+          <div>
+            <span>最近收到音频</span
+            ><strong id="last-audio" class="time-value">—</strong>
+          </div>
+        </div>
+        <div class="card-foot">
+          <span>按采样保存 30 秒 WAV · 停止或断线保留尾段</span
+          ><span id="save-path" title="音频保存目录"></span>
+        </div>
+      </section>
+      <section class="monitor-card" aria-labelledby="local-heading">
+        <div class="card-heading">
+          <h2 id="local-heading">本机录音</h2>
+          <span id="local-state" class="badge" aria-live="polite">未录音</span>
+        </div>
+        <form id="local-form">
+          <label for="local-source">录音来源</label>
+          <div class="input-row">
+            <select id="local-source">
+              <option value="microphone">麦克风输入</option>
+              <option value="system">系统声音（标签页 / 屏幕音频）</option>
+            </select>
+            <button id="local-toggle" type="button" class="primary">
+              开启录音 <span>●</span>
+            </button>
+          </div>
+          <label class="analysis-switch" for="local-realtime">
+            <input id="local-realtime" type="checkbox" /> 实时生成普通话记录
+            <small>采集本机音频并复用现有分析管道；关闭标签页即停止。</small>
+          </label>
+          <p id="local-hint" class="subtle">
+            选择“系统声音”时，请在浏览器弹窗中勾选“分享音频”，并保持本标签页打开。
+          </p>
+        </form>
+        <div id="local-notice" class="notice" role="alert" hidden></div>
+        <div class="live-summary">
+          <span id="local-dot" class="connection-dot"></span>
+          <div>
+            <strong id="local-title">未开始</strong>
+            <p id="local-status-text">点击“开启录音”开始采集本机音频。</p>
+          </div>
+        </div>
+        <div class="metrics">
+          <div><span>已采集时长</span><strong id="local-duration">00:00:00</strong></div>
+          <div><span>已保存音频段</span><strong id="local-count">0 <small>段</small></strong></div>
+          <div><span>最近收到音频</span><strong id="local-last" class="time-value">—</strong></div>
+        </div>
+        <div class="transcript-heading local-report-heading">
+          <h3>实时分析</h3>
+          <div id="local-downloads" class="transcript-downloads" hidden></div>
+        </div>
+        <div id="local-report" class="local-report"></div>
+      </section>
+      <section class="analysis-summary" aria-label="分析状态">
+        <div class="transcript-heading"><h2>本地分析</h2>
+          <button id="analyse-current" class="secondary" disabled>分析当前场次全部切片</button>
+        </div>
+        <p id="analysis-global">正在检查模型</p>
+        <p id="model-hint" class="subtle"></p>
+      </section>
+      <section class="history-section" aria-labelledby="history-heading">
+        <div class="section-heading">
+          <div><div class="eyebrow">LOCAL ARCHIVE</div><h2 id="history-heading">音频档案</h2></div>
+          <span class="subtle">北京时间 · 音频接收时间</span>
+        </div>
+        <div id="sessions" class="archive-list"><p class="empty">暂无采集记录</p></div>
+        <div class="pagination">
+          <button id="sessions-prev" class="text-button" disabled>上一页</button>
+          <span id="sessions-page">1</span>
+          <button id="sessions-next" class="text-button" disabled>下一页</button>
+        </div>
+      </section>
+      </div>
+      <section id="queue-view" hidden aria-labelledby="queue-heading">
+        <div class="intro"><div class="eyebrow">LOCAL ANALYSIS</div><h1 id="queue-heading">分析队列</h1>
+          <p>每个音频档案的分析请求显示一条进度记录，展开查看各切片状态。</p>
+        </div>
+        <p id="queue-summary" class="subtle" aria-live="polite">正在读取分析记录…</p>
+        <div id="queue-records" class="archive-list"></div>
+        <div class="pagination">
+          <button id="queue-prev" class="text-button" disabled>上一页记录</button>
+          <span id="queue-page">1</span>
+          <button id="queue-next" class="text-button" disabled>下一页记录</button>
+        </div>
+      </section>
+      <section id="player-section" class="player" hidden aria-label="音频回听">
+        <span id="player-label"></span><audio id="player" controls preload="none"></audio>
+      </section>
+      <footer>ValuSense <span>持续监听 · 人物标记 · 普通话记录</span></footer>
+    </main>
+  <script>document.addEventListener("DOMContentLoaded",()=>{const p=document.createElement("p");p.textContent="本部署仅提取普通话文字，不区分说话人。";document.body.prepend(p);});</script></body>
+</html>

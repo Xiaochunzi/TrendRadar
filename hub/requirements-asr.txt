@@ -1,0 +1,7 @@
+# Apple Silicon / Linux CPU. GPU acceleration is optional; document driver requirements first.
+torch==2.9.1
+torchaudio==2.9.1
+funasr==1.4.16
+webrtcvad-wheels==2.0.14
+huggingface-hub>=0.34,<1
+transformers>=4.48,<5

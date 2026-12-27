@@ -1,3 +1,5 @@
+> **此 fork 已加入「阅见」个人信息收集站。** 新环境部署、AI 自动配置指引、四领域新闻、博主订阅、视频转写与 Flomo，请先阅读 [hub/README.md](hub/README.md)。AI 助手从 [AGENTS.md](AGENTS.md) 开始。下面继续保留上游 TrendRadar 原说明。
+
 <div align="center" id="trendradar">
 
 <a href="https://github.com/sansan0/TrendRadar" title="TrendRadar">

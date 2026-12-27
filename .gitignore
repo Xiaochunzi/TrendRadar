@@ -1,0 +1,30 @@
+# Machine secrets and runtime state
+.env
+.env.hub
+.env.*.local
+.venv/
+.venvs/
+local/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.DS_Store
+hub/**/data/
+hub/**/.media-venv/
+hub/**/.media-bin/
+hub/**/access.json
+*.sqlite3
+*.sqlite3-*
+*.state
+*.sock
+*.pem
+*.key
+*cookie*.txt
+*cookies*.txt
+*password*.txt
+*backup*.tgz
+*backup*.tar.gz
+# Generated upstream output is private at runtime. Existing tracked upstream files are unaffected.
+output/

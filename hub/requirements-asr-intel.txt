@@ -1,0 +1,8 @@
+# Last supported macOS Intel PyTorch line used by the existing deployment.
+numpy==1.26.4
+torch==2.2.2
+torchaudio==2.2.2
+funasr==1.4.16
+webrtcvad-wheels==2.0.14
+huggingface-hub>=0.34,<1
+transformers>=4.48,<5
