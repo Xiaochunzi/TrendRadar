@@ -25,6 +25,49 @@ class ReaderTests(unittest.TestCase):
     def test_tracking_removed_but_meaningful_query_kept(self):
         self.assertEqual(self.m.canonical('https://example.com/a?story=1&utm_source=rss#top'),'https://example.com/a?story=1')
         self.assertNotEqual(self.m.canonical('https://example.com/?id=1'),self.m.canonical('https://example.com/?id=2'))
+    def test_title_translation_is_cached_and_original_survives_restart(self):
+        with self.m.connect() as db:
+            db.execute("UPDATE articles SET title='AI researchers publish a new report' WHERE id=1")
+        with patch.dict(os.environ, {'AI_API_KEY':'test-only'}), patch.object(self.m,'recent_batch',return_value=[{'id':1}]), patch.object(self.m,'ai',return_value='[{"id":1,"title_zh":"AI 研究人员发布新报告"}]') as ai:
+            self.assertEqual(self.m.translate_titles_once(),1)
+            self.assertEqual(self.m.translate_titles_once(),0)
+            self.assertEqual(ai.call_count,1)
+        self.m.init()
+        a=self.m.item(1)
+        self.assertEqual(a['title'],'AI researchers publish a new report')
+        self.assertEqual(a['title_zh'],'AI 研究人员发布新报告')
+    def test_chinese_headlines_with_english_brands_stay_unchanged(self):
+        self.assertFalse(self.m.foreign_title('OpenAI 发布 AI 行业报告'))
+        self.assertTrue(self.m.foreign_title('OpenAI publishes its latest AI report'))
+        with patch.dict(os.environ, {'AI_API_KEY':'test-only'}), patch.object(self.m,'recent_batch',return_value=[{'id':1}]), patch.object(self.m,'ai') as ai:
+            with self.m.connect() as db: db.execute("UPDATE articles SET title='OpenAI 发布新报告' WHERE id=1")
+            self.assertEqual(self.m.translate_titles_once(),0)
+            ai.assert_not_called()
+    def test_invalid_title_results_preserve_original_and_back_off(self):
+        with self.m.connect() as db: db.execute("UPDATE articles SET title='Scientists announce a discovery' WHERE id=1")
+        for bad in ['not json','[{"id":2,"title_zh":"错误匹配"}]','[{"id":1,"title_zh":"Still English"}]']:
+            with self.m.connect() as db: db.execute('UPDATE articles SET title_translation_attempt=NULL WHERE id=1')
+            with patch.dict(os.environ, {'AI_API_KEY':'test-only'}), patch.object(self.m,'recent_batch',return_value=[{'id':1}]), patch.object(self.m,'ai',return_value=bad) as ai:
+                self.assertEqual(self.m.translate_titles_once(),0)
+                self.assertEqual(self.m.translate_titles_once(),0)
+                self.assertEqual(ai.call_count,1)
+                self.assertIsNone(self.m.item(1)['title_zh'])
+    def test_title_translation_only_processes_current_or_visible_items(self):
+        with self.m.connect() as db: db.execute("UPDATE articles SET title='Scientists announce a discovery' WHERE id=1")
+        with patch.dict(os.environ, {'AI_API_KEY':'test-only'}), patch.object(self.m,'recent_batch',return_value=[]), patch.object(self.m,'ai',return_value='[{"id":1,"title_zh":"科学家宣布新发现"}]') as ai:
+            self.assertEqual(self.m.translate_titles_once(),0)
+            ai.assert_not_called()
+            self.m.TITLE_REQUESTS.add(1)
+            self.assertEqual(self.m.translate_titles_once(),1)
+    def test_api_search_matches_chinese_and_original_titles(self):
+        from starlette.testclient import TestClient
+        with self.m.connect() as db:
+            db.execute("UPDATE articles SET title='Scientists announce a discovery',title_zh='科学家宣布新发现' WHERE id=1")
+        client=TestClient(self.m.app,base_url='http://localhost')
+        for query in ['科学家','Scientists']:
+            result=client.get('/api/articles',params={'state':'all','search':query})
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json()['items'][0]['title_zh'],'科学家宣布新发现')
     def test_read_survives_reimport_and_restart(self):
         path=self.root/'output/rss/2026-12-26.db';path.parent.mkdir(parents=True)
         src=sqlite3.connect(path)
