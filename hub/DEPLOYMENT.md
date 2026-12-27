@@ -32,6 +32,8 @@ AI_API_KEY=填写自己的密钥
 
 IMA 研报是可选组件，默认关闭自动扫描。授权、PDF 提取、历史日报迁移、每日额度和接管规则见 [RESEARCH.md](RESEARCH.md)。
 
+营养阅读也是独立可选组件；每天最多一篇，首次启用只处理新内容。开放全文核验、证据门槛、自动 Flomo 和旧任务接管见 [NUTRITION.md](NUTRITION.md)。
+
 视频归档使用可读回、搜索与验证的 HTTP MCP，支持两种连接方式：
 
 - 在 `.env.hub` 填入用户自己的 `FLOMO_MCP_URL` 和 `FLOMO_MCP_HEADERS_JSON`（JSON 请求头映射，例如由连接服务提供的授权头）。

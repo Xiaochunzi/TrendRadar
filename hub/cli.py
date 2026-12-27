@@ -140,6 +140,11 @@ def check_packages(python, packages, env):
 def doctor(args):
     env,cfg=environment();state=state_dir()
     core=python_in(state/'venvs/core');engine=Path(env['HUB_CREATOR_PYTHON'])
+    nutrition_enabled=env.get('NUTRITION_ENABLED')=='1'
+    nutrition_config=Path(env['READER_DATA'])/'nutrition/config.json'
+    if nutrition_config.is_file():
+        try:nutrition_enabled=bool(json.loads(nutrition_config.read_text()).get('enabled',nutrition_enabled))
+        except (OSError,ValueError):nutrition_enabled=False
     def item(name,ready,fix,required=False):
         return {'feature':name,'ready':bool(ready),'required':required,'next_action':'' if ready else fix}
     flomo_ready=bool(env.get('FLOMO_MCP_URL'))
@@ -160,6 +165,8 @@ def doctor(args):
              '在 .env.hub 配置 IMA_CLIENT_ID / IMA_API_KEY；授权后设置 IMA_ENABLED=1，详见 hub/RESEARCH.md'),
         item('IMA PDF 文字提取（可选）',bool(shutil.which('pdftotext') or (sys.platform=='darwin' and shutil.which('swift'))),
              'macOS 安装 Xcode Command Line Tools；Linux 安装 poppler-utils；详见 hub/RESEARCH.md'),
+        item('营养阅读自动出刊（可选，尚未验证文献网络）',nutrition_enabled,
+             '阅读 hub/NUTRITION.md，设置启用日期后开启 NUTRITION_ENABLED；旧主题只导入排重清单，不迁移旧笔记'),
     ]
     ready=False
     if engine.exists():

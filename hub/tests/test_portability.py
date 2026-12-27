@@ -74,6 +74,11 @@ class PortabilityTests(unittest.TestCase):
             with sqlite3.connect(research/'reports.sqlite3') as db:
                 db.execute('CREATE TABLE sample(value)');db.execute('INSERT INTO sample VALUES (2)')
             (research/'text.txt').write_text('private report cache')
+            nutrition=folder/'nutrition';nutrition.mkdir()
+            with sqlite3.connect(nutrition/'nutrition.sqlite3') as db:
+                db.execute('CREATE TABLE sample(value)');db.execute('INSERT INTO sample VALUES (3)')
+            (nutrition/'papers').mkdir()
+            (nutrition/'papers/source.xml').write_text('<article>private evidence cache</article>')
             output=Path(d)/'private.tar.gz'
             cli.backup(SimpleNamespace(output=str(output)))
             with tarfile.open(output) as tar:
@@ -81,6 +86,12 @@ class PortabilityTests(unittest.TestCase):
                 self.assertIn('state/reader/reader.sqlite3',names)
                 self.assertEqual(names.count('state/reader/research/reports.sqlite3'),1)
                 self.assertIn('state/reader/research/text.txt',names)
+                self.assertEqual(names.count('state/reader/nutrition/nutrition.sqlite3'),1)
+                self.assertIn('state/reader/nutrition/papers/source.xml',names)
+                snapshot=tar.extractfile('state/reader/nutrition/nutrition.sqlite3').read()
+                restored=Path(d)/'restored.sqlite3';restored.write_bytes(snapshot)
+                with sqlite3.connect(restored) as db:
+                    self.assertEqual(db.execute('SELECT value FROM sample').fetchone()[0],3)
                 self.assertFalse(any('settings.json' in n or '.env' in n or 'cookie' in n for n in names))
 
     def test_legacy_configuration_paths_keep_working(self):

@@ -36,3 +36,5 @@
 本次 GitHub 整理不会自动切换原 Mac 的生产服务；生产网页、凭据和私人数据保持在原位置。
 
 IMA 研报后续作为独立模块加入原阅读服务；其数据库、正文、已读和 AI 状态在 reader/research 下。迁移方法见 RESEARCH.md。原 Hermes 的日报定时任务接管后只暂停，不删除；不要因迁移其他模块而恢复它，避免两套自动取数。
+
+营养阅读的新增数据在 reader/nutrition 下，包括 nutrition.sqlite3、papers 正文与证据缓存及仅用于排重的 topic-history.json。旧营养笔记不迁入，不补历史编号；在新机设置明确 start_date 后再开启，避免迁移当天重复出刊。原指定营养任务接管后同样只暂停；恢复旧任务前先关闭新营养自动更新。见 NUTRITION.md。

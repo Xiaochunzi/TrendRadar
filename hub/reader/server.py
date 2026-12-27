@@ -455,6 +455,20 @@ def reports_service():
         REPORT_SERVICE=module.Reports(DATA/'research',ai,report_memo)
     return REPORT_SERVICE
 
+NUTRITION_SERVICE = None
+
+def nutrition_service():
+    global NUTRITION_SERVICE
+    if NUTRITION_SERVICE is None:
+        spec=importlib.util.spec_from_file_location('yuejian_nutrition',HERE/'nutrition.py')
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        NUTRITION_SERVICE=module.Nutrition(DATA/'nutrition',ai,report_memo)
+    return NUTRITION_SERVICE
+
+async def nutrition_api(request):return await nutrition_service().api(request)
+async def nutrition_script(request):return FileResponse(HERE/'nutrition.js',media_type='text/javascript')
+async def nutrition_style(request):return FileResponse(HERE/'nutrition.css',media_type='text/css')
+
 async def research_api(request):
     return await reports_service().api(request)
 
@@ -649,6 +663,7 @@ async def api(request):
 async def lifespan(app):
     init(); import_data()
     reports_service().start()
+    nutrition_service().start()
     def loop():
         while not STOP.wait(60): import_data()
     thread=threading.Thread(target=loop,daemon=True); thread.start()
@@ -656,10 +671,11 @@ async def lifespan(app):
     yield
     STOP.set(); POOL.shutdown(wait=False,cancel_futures=True)
     reports_service().close()
+    nutrition_service().close()
 
 async def creator_script(request): return FileResponse(HERE/'creators.js',media_type='text/javascript')
 async def creator_style(request): return FileResponse(HERE/'creators.css',media_type='text/css')
-app=Starlette(routes=[Route('/',home),Route('/reports.js',research_script),Route('/reports.css',research_style),Route('/api/research/{path:path}',research_api,methods=['GET','POST']),Route('/creators.js',creator_script),Route('/creators.css',creator_style),
+app=Starlette(routes=[Route('/',home),Route('/nutrition.js',nutrition_script),Route('/nutrition.css',nutrition_style),Route('/api/nutrition/{path:path}',nutrition_api,methods=['GET','POST']),Route('/reports.js',research_script),Route('/reports.css',research_style),Route('/api/research/{path:path}',research_api,methods=['GET','POST']),Route('/creators.js',creator_script),Route('/creators.css',creator_style),
     Route('/api/media/{path:path}',media,methods=['GET','POST']),
     Route('/api/{path:path}',api,methods=['GET','POST'])],lifespan=lifespan)
 
