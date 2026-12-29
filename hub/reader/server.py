@@ -106,7 +106,7 @@ def init():
         ''')
         if 'discovered_at' not in {r[1] for r in db.execute('PRAGMA table_info(articles)')}:
             db.execute('ALTER TABLE articles ADD COLUMN discovered_at TEXT')
-        for column in ('title_zh', 'title_translation_attempt'):
+        for column in ('title_zh', 'title_translation_attempt', 'body_markdown', 'body_metadata'):
             if column not in {r[1] for r in db.execute('PRAGMA table_info(articles)')}:
                 db.execute('ALTER TABLE articles ADD COLUMN '+column+' TEXT')
         db.execute("UPDATE jobs SET state='error', error='服务重启，请重新操作',finished=? WHERE state='running'", (now(),))
@@ -205,58 +205,26 @@ def item(article_id):
         if not row: raise ValueError('文章不存在')
         return dict(row)
 
+# Load by path for both the portable package and the legacy Mac installation.
+_WEB_SPEC = importlib.util.spec_from_file_location('yuejian_web_extract', HERE / 'web_extract.py')
+_WEB_EXTRACT = importlib.util.module_from_spec(_WEB_SPEC)
+_WEB_SPEC.loader.exec_module(_WEB_EXTRACT)
+
+
 def public_url(url):
-    p = urlsplit(url)
-    if p.scheme not in ('http','https') or not p.hostname or p.username or p.password:
-        raise ValueError('文章地址不受支持')
-    if p.port not in (None,80,443): raise ValueError('文章端口不受支持')
-    addresses = socket.getaddrinfo(p.hostname,p.port or (443 if p.scheme=='https' else 80),type=socket.SOCK_STREAM)
-    if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
-        raise ValueError('无法读取非公开网络地址')
-    return url
+    return _WEB_EXTRACT.public_url(url)
+
 
 def fetch_body(article):
     if article['body']: return article['body']
-    import trafilatura
-    url = article['url']
-    session = requests.Session()
-    session.trust_env = False
-    # Same local proxy used by the Mac's existing overseas RSS collector.
-    proxy = os.environ.get('READER_PROXY','')
-    proxies = {'http':proxy,'https':proxy} if proxy else {}
-    try:
-        for _ in range(6):
-            public_url(url)
-            with session.get(url,timeout=(12,35),allow_redirects=False,stream=True,
-                             proxies=proxies,verify=os.environ.get('SSL_CERT_FILE') or True,
-                             headers={'User-Agent':'Mozilla/5.0 (compatible; PersonalNewsReader/1.0)'}) as r:
-                if r.is_redirect:
-                    url = urljoin(url,r.headers['Location']); continue
-                r.raise_for_status()
-                if not any(t in r.headers.get('Content-Type','').lower() for t in ('text/html','application/xhtml')):
-                    raise ValueError('此链接不是可提取正文的网页')
-                parts = []; size=0
-                for chunk in r.iter_content(65536):
-                    size += len(chunk)
-                    if size > 4_000_000: raise ValueError('网页过大，请访问原文阅读')
-                    parts.append(chunk)
-                raw = b''.join(parts)
-                text = trafilatura.extract(raw,url=url,include_comments=False,include_tables=True,favor_precision=True)
-                break
-        else: raise ValueError('原文重定向过多')
-    except requests.RequestException:
-        raise ValueError('原网站暂时无法访问，或限制了自动读取。请访问原文；稍后可重试。') from None
-    if not text or len(text.strip()) < 600:
-        raise ValueError('未提取到足够正文，可能是付费墙、登录要求或网页限制。不会用标题或 RSS 摘要冒充全文。')
-    lower = text.lower()
-    if len(text)<1600 and any(s in lower for s in ['enable javascript','verify you are human','subscribe to continue','access denied']):
-        raise ValueError('原网站限制正文读取，请访问原文')
-    if len(text)>100_000:
-        raise ValueError('文章超出当前全文处理上限（10 万字符），请访问原文阅读')
+    document = _WEB_EXTRACT.read_article(article['url'], validate=public_url)
+    text = document['text']
     with connect() as db:
-        db.execute('UPDATE articles SET body=?,body_hash=?,fetched_at=? WHERE id=?',
-                   (text,hashlib.sha256(text.encode()).hexdigest(),now(),article['id']))
+        db.execute('UPDATE articles SET body=?,body_hash=?,fetched_at=?,body_markdown=?,body_metadata=? WHERE id=?',
+                   (text,hashlib.sha256(text.encode()).hexdigest(),now(),document['markdown'],
+                    json.dumps(document['metadata'],ensure_ascii=False),article['id']))
     return text
+
 
 def ai(prompt, text, max_tokens=12000):
     key = os.environ.get('AI_API_KEY')
@@ -346,6 +314,7 @@ def generate(article_id,action):
     article = item(article_id)
     if article.get(action): return article[action]
     body = fetch_body(article)
+    body = item(article_id).get('body_markdown') or body
     if action == 'summary':
         chunks = [body[i:i+14000] for i in range(0,len(body),14000)]
         if len(chunks)>1:

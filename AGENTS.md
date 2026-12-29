@@ -31,3 +31,5 @@
 网页不添加独立的网盘入口、归档面板或音频横幅。每条新闻允许“生成朗读稿”按钮，后台保存 MP3＋TXT，不改变已读状态。
 
 Kindle 实现位于 hub/reader/kindle.py，部署先读 hub/KINDLE.md。仅用户点击文章按钮才发信，AI 总结在前、原语言正文在后；不可用 RSS 摘要冒充全文，不自动批量发送。收件地址、SMTP 凭据只写本机配置。SMTP 接受仅表示提交成功，不表示 Kindle 已入库。uncertain 必须先核对退信/Kindle，不自动重发。测试用 mock SMTP，真实测试发送需用户指定文章。
+
+网页正文读取位于 hub/reader/web_extract.py；见 hub/WEB_EXTRACTION.md。新闻正文双格式缓存，旧纯文本继续有效；AI 使用结构版、Kindle 使用纯文本。下载保持 TLS 校验和公开地址检查，不使用关闭证书校验的下载回退，不把超时判作付费墙。正文提取失败不得以 RSS 摘要代替；验收不要发送真实邮件或归档。

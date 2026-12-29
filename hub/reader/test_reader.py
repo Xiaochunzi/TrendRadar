@@ -22,6 +22,39 @@ class ReaderTests(unittest.TestCase):
         self.id=1
     def tearDown(self):
         self.m.POOL.shutdown(wait=True);self.env.stop();self.temp.cleanup()
+    def test_structured_body_cached_without_changing_read_or_old_results(self):
+        with self.m.connect() as db:
+            db.execute("UPDATE articles SET read_at='already-read',summary='existing summary' WHERE id=1")
+        document={'text':'Original body', 'markdown':'# Original body', 'metadata':{'extractor':'trafilatura'}}
+        with patch.object(self.m._WEB_EXTRACT,'read_article',return_value=document) as fetch:
+            self.assertEqual(self.m.fetch_body(self.m.item(1)),'Original body')
+            self.assertEqual(self.m.fetch_body(self.m.item(1)),'Original body')
+            fetch.assert_called_once()
+        article=self.m.item(1)
+        self.assertEqual(article['body_markdown'],'# Original body')
+        self.assertEqual(json.loads(article['body_metadata']),document['metadata'])
+        self.assertEqual(article['read_at'],'already-read')
+        self.assertEqual(article['summary'],'existing summary')
+        self.m.init()
+        self.assertEqual(self.m.item(1)['body'],'Original body')
+    def test_legacy_cache_needs_no_network(self):
+        with self.m.connect() as db:
+            db.execute("UPDATE articles SET body='Legacy cached text' WHERE id=1")
+        with patch.object(self.m._WEB_EXTRACT,'read_article') as fetch:
+            self.assertEqual(self.m.fetch_body(self.m.item(1)),'Legacy cached text')
+            fetch.assert_not_called()
+    def test_ai_uses_structure_when_available(self):
+        with self.m.connect() as db:
+            db.execute("UPDATE articles SET body='Plain original',body_markdown='# Research section\nStructured facts' WHERE id=1")
+        with patch.object(self.m,'ai',return_value='Summary') as ai:
+            self.assertEqual(self.m.generate(1,'summary'),'Summary')
+        self.assertIn('# Research section',ai.call_args.args[1])
+    def test_extraction_failure_does_not_cache_or_call_ai(self):
+        with patch.object(self.m._WEB_EXTRACT,'read_article',side_effect=ValueError('HTTP 403')), patch.object(self.m,'ai') as ai:
+            with self.assertRaisesRegex(ValueError,'HTTP 403'):self.m.generate(1,'summary')
+            ai.assert_not_called()
+        self.assertIsNone(self.m.item(1)['body'])
+        self.assertIsNone(self.m.item(1)['body_markdown'])
     def test_tracking_removed_but_meaningful_query_kept(self):
         self.assertEqual(self.m.canonical('https://example.com/a?story=1&utm_source=rss#top'),'https://example.com/a?story=1')
         self.assertNotEqual(self.m.canonical('https://example.com/?id=1'),self.m.canonical('https://example.com/?id=2'))
