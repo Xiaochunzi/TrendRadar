@@ -13,6 +13,14 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 
 class KindleTests(unittest.TestCase):
+    def test_summary_markdown_is_formatted_but_source_html_is_escaped(self):
+        path=self.root/'format.epub'
+        m.epub(path,self.a,'## 核心结论\n**事实** <script>bad</script>',self.body)
+        with zipfile.ZipFile(path) as z:text=z.read('OEBPS/book.xhtml').decode()
+        ET.fromstring(text)
+        self.assertIn('<h3>核心结论</h3>',text);self.assertIn('<strong>事实</strong>',text)
+        self.assertNotIn('<script>',text);self.assertIn('&lt;script&gt;',text)
+
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name)
         self.env=patch.dict(m.os.environ,{'KINDLE_TO':'example@kindle.com','EMAIL_FROM':'example@qq.com',

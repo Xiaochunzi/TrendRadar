@@ -22,6 +22,8 @@ AI_API_KEY=填写自己的密钥
 
 这是当前部署使用的 OpenAI 兼容接口；提供商模型名称可能变更，应以自己的账户可用模型为准。新闻翻译/总结与视频文字整理会使用该接口，正文会发送给提供商，可能消耗额度。没有密钥时 AI 功能不能工作，国内热榜的 AI 兴趣分类也无法完整复现。
 
+新闻、三联与研报最终总结还需安装固定版本的 Summarize 和 Node.js 24+，详见 [SUMMARIES.md](SUMMARIES.md)。保留营养论文的专业证据审核。
+
 默认不要求 `127.0.0.1:7897` 代理；需要代理才在 `.env.hub` 配置 `READER_PROXY`、`HTTP_PROXY`、`HTTPS_PROXY`，RSS 代理另在 `local/hub/config/config.yaml` 的 `advanced.rss` 开启。绝不能把自己机器上的代理端口默认强加给新机器。
 
 邮件作为可选功能保留。填写 `.env.hub` 中 `EMAIL_FROM`、`EMAIL_PASSWORD`（SMTP 授权码）、`EMAIL_TO`、`EMAIL_SMTP_SERVER`、`EMAIL_SMTP_PORT`，再开启配置中的 `notification.enabled`。QQ 邮箱使用自己的 SMTP 授权码，不使用登录密码。默认关闭通知，避免新环境未确认收件人就发送。

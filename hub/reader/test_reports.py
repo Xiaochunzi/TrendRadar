@@ -18,7 +18,7 @@ class ReportTests(unittest.TestCase):
         self.m=reports.Reports(self.root/'data',self.ai,self.memo)
         self.mid='pdf-test';self.entry={'media_id':self.mid,'title':'机构-智能驾驶城市NOA报告-261225.pdf','media_type':3}
         self.m.upsert(self.entry,'2026-12-25')
-        self.config(enabled=False,daily_fetch_limit=2)
+        self.config(enabled=False,daily_fetch_limit=2,summary_engine='legacy')
     def tearDown(self):
         self.m.close();self.m.pool.shutdown(wait=True);self.temp.cleanup()
     def config(self,**fields):
@@ -48,6 +48,24 @@ class ReportTests(unittest.TestCase):
         self.ai.return_value=json.dumps({'notes':'note','evidence':[{'quote':'这是编造出来的引用，不存在于报告','page':1},{'quote':'这是实际的原始正文，提供了技术测试的条件与风险。','page':2}]},ensure_ascii=False)
         with self.assertRaisesRegex(ValueError,'证据不足'):self.m.analyse(self.mid)
         self.assertIsNone(self.m.item(self.mid)['ai_reviewed_at'])
+
+    def test_summarize_only_runs_after_evidence_gate_and_preserves_sources(self):
+        self.config(summary_engine='summarize')
+        quote='公司本年度出货数量增长，但报告未提供可比测试条件。'
+        other='研究报告同时提示客户集中度和生产交付仍存在不确定性。'
+        self.m.cache(self.mid,(quote+other)*12)
+        self.ai.return_value=json.dumps({'notes':'增长和口径限制','evidence':[{'quote':quote,'page':None},{'quote':other,'page':None}]})
+        with patch.object(reports.summary_engine,'summarize',return_value=('新深读',{'engine':'steipete/summarize'})) as summary:
+            self.m.analyse(self.mid)
+            self.assertIn(quote,summary.call_args.args[0]);self.assertIn('不得推荐买卖股票',summary.call_args.kwargs['instructions'])
+        result=self.m.item(self.mid)
+        self.assertEqual(len(result['evidence']),2);self.assertIsNone(result['read_at'])
+        self.assertEqual(json.loads(result['summary_metadata'])['engine'],'steipete/summarize')
+        self.m.cache(self.mid,'changed source')
+        self.assertIsNone(self.m.item(self.mid)['summary_metadata'])
+        with patch.object(reports.summary_engine,'summarize') as summary:
+            with self.assertRaisesRegex(ValueError,'证据不足'):self.m.analyse(self.mid)
+            summary.assert_not_called()
     def test_fetch_reservations_include_failures_and_cached_is_free(self):
         api=Mock();api.fetch.side_effect=reports.source.IMAError('读取失败')
         with self.assertRaises(ValueError):self.m.acquire(self.mid,api)

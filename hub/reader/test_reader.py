@@ -58,9 +58,29 @@ class ReaderTests(unittest.TestCase):
     def test_ai_uses_structure_when_available(self):
         with self.m.connect() as db:
             db.execute("UPDATE articles SET body='Plain original',body_markdown='# Research section\nStructured facts' WHERE id=1")
-        with patch.object(self.m,'ai',return_value='Summary') as ai:
+        with patch.object(self.m._SUMMARY_ENGINE,'summarize',return_value=('Summary',{'engine':'steipete/summarize'})) as ai:
             self.assertEqual(self.m.generate(1,'summary'),'Summary')
-        self.assertIn('# Research section',ai.call_args.args[1])
+        self.assertIn('# Research section',ai.call_args.args[0])
+        self.assertEqual(json.loads(self.m.item(1)['summary_metadata'])['engine'],'steipete/summarize')
+        with patch.object(self.m._SUMMARY_ENGINE,'summarize') as again:
+            self.assertEqual(self.m.generate(1,'summary'),'Summary');again.assert_not_called()
+
+    def test_failed_summary_review_never_saves_or_marks_read(self):
+        with self.m.connect() as db:db.execute("UPDATE articles SET body='Full cached original' WHERE id=1")
+        with patch.object(self.m._SUMMARY_ENGINE,'summarize',side_effect=ValueError('核验未通过')):
+            with self.assertRaisesRegex(ValueError,'核验未通过'):self.m.generate(1,'summary')
+        self.assertIsNone(self.m.item(1)['summary']);self.assertIsNone(self.m.item(1)['read_at'])
+
+    def test_simultaneous_outlets_reuse_one_summary(self):
+        import concurrent.futures,threading
+        ready=threading.Event();release=threading.Event()
+        with self.m.connect() as db:db.execute("UPDATE articles SET body='Full cached original' WHERE id=1")
+        def summary(*a,**kw):
+            ready.set();release.wait(3);return ('Shared summary',{'engine':'steipete/summarize'})
+        with patch.object(self.m._SUMMARY_ENGINE,'summarize',side_effect=summary) as engine,concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            first=pool.submit(self.m.generate,1,'summary');self.assertTrue(ready.wait(2))
+            second=pool.submit(self.m.generate,1,'summary');release.set()
+            self.assertEqual(first.result(3),second.result(3));self.assertEqual(engine.call_count,1)
     def test_extraction_failure_does_not_cache_or_call_ai(self):
         with patch.object(self.m._WEB_EXTRACT,'read_article',side_effect=ValueError('HTTP 403')), patch.object(self.m,'ai') as ai:
             with self.assertRaisesRegex(ValueError,'HTTP 403'):self.m.generate(1,'summary')

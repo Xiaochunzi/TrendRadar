@@ -28,7 +28,15 @@ def epub(path, article, summary, body):
         return ''.join('<p>'+escape(p)+'</p>' for p in text.splitlines() if p.strip())
     uid='urn:uuid:'+str(uuid.uuid4())
     modified=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-    front='<h1>'+escape(title)+'</h1><h2>AI 整理总结</h2><p>以下为 AI 根据提取正文生成的中文总结，请对照原文核验。</p>'+paragraphs(summary)
+    def summary_html(text):
+        rows=[]
+        for line in text.splitlines():
+            if not line.strip():continue
+            safe=re.sub(r'\*\*(.+?)\*\*',r'<strong>\1</strong>',escape(line))
+            heading=re.match(r'^#{1,6}\s+(.+)$',safe)
+            rows.append('<h3>'+heading[1]+'</h3>' if heading else '<p>'+safe+'</p>')
+        return ''.join(rows)
+    front='<h1>'+escape(title)+'</h1><h2>AI 整理总结</h2><p>以下为 AI 根据提取正文生成的中文总结，请对照原文核验。</p>'+summary_html(summary)
     original='<h2>原文正文</h2><p>原标题：'+escape(article['title'])+'</p><p>来源：'+escape(article.get('source',''))+'</p><p><a href="'+escape(article['url'],quote=True)+'">访问原文</a></p><p>以下保留网页提取正文的原语言。提取器可能遗漏图片、表格或其他网页元素。</p>'+paragraphs(body)
     xhtml='<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>'+escape(title)+'</title><meta charset="utf-8"/></head><body>'+front+original+'</body></html>'
     opf='<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">'+uid+'</dc:identifier><dc:title>'+escape(title)+'</dc:title><dc:language>mul</dc:language><meta property="dcterms:modified">'+modified+'</meta></metadata><manifest><item id="book" href="book.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest><spine><itemref idref="book"/></spine></package>'

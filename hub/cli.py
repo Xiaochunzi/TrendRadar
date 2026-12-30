@@ -149,6 +149,13 @@ def doctor(args):
     def item(name,ready,fix,required=False):
         return {'feature':name,'ready':bool(ready),'required':required,'next_action':'' if ready else fix}
     flomo_ready=bool(env.get('FLOMO_MCP_URL'))
+    summarize_bin=Path(env.get('SUMMARIZE_BIN') or env.get('MAGAZINE_SUMMARIZE_BIN') or str(Path.home()/'Applications/yuejian-tools/summarize/node_modules/.bin/summarize'))
+    summarize_ready=False
+    if summarize_bin.is_file():
+        try:
+            check=subprocess.run([str(summarize_bin),'--version'],env=env,capture_output=True,text=True,timeout=10)
+            summarize_ready=check.returncode==0 and check.stdout.strip()=='0.31.2'
+        except (OSError,subprocess.TimeoutExpired):pass
     if not flomo_ready and engine.exists():
         check=subprocess.run([str(engine),'-c','from douyin_live_sense.capture_clients import hermes_config; c,e=hermes_config(); s=c.get("mcp_servers",{}).get("flomo",{}); print(bool(s.get("url") and s.get("enabled",True)))'],env=env,capture_output=True,text=True)
         flomo_ready=check.returncode==0 and check.stdout.strip()=='True'
@@ -156,6 +163,7 @@ def doctor(args):
         item('配置',(state/'settings.json').is_file(),'python3 -m hub init',True),
         item('新闻网页及采集环境',check_packages(core,['starlette','trafilatura','uvicorn','trendradar'],env),'python3 -m hub setup',True),
         item('DeepSeek / kakouai',bool(env.get('AI_API_KEY') and env.get('AI_API_BASE') and env.get('AI_MODEL')),'在 .env.hub 填入 AI_API_KEY、核实 AI_API_BASE / AI_MODEL'),
+        item('Summarize 文章总结',summarize_ready,'按 hub/SUMMARIES.md 安装 Node.js 24+ 与 @steipete/summarize@0.31.2；非默认路径设置 SUMMARIZE_BIN'),
         item('博主与归档环境',check_packages(engine,['fastapi','streamget','httpx'],env),'python3 -m hub setup --creators'),
         item('视频下载环境',check_packages(env['DLS_MEDIA_PYTHON'],['yt_dlp','requests','gmssl'],env),'python3 -m hub setup --media'),
         item('FFmpeg',shutil.which('ffmpeg',path=env['PATH']),'python3 -m hub setup --media 或安装系统 ffmpeg'),

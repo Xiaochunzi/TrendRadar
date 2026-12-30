@@ -17,6 +17,7 @@
 ## 代码与数据边界
 
 - `hub/reader`：网页、新闻阅读和公网登录保护。
+- `hub/reader/summary_engine.py`：新闻、三联和研报最终总结共用的 Summarize 适配器，安装与回滚先读 `hub/SUMMARIES.md`；原文提取、取证、营养审核、完整转写不替换。历史总结不批量重算，测试不触发真实外部发送。
 - `hub/reader/reports.py` / `ima_source.py`：IMA 研报、每日分析与正文缓存；部署与旧 Hermes 接管先读 `hub/RESEARCH.md`。验收前保持旧任务运行，确认新流程完整后只暂停指定旧任务；不把整个 Hermes 关掉。
 - `hub/reader/nutrition.py` / `nutrition_source.py`：营养阅读；先读 `hub/NUTRITION.md`，只处理新内容，旧历史只用于排重，不改旧 Flomo、不补旧编号。证据不足不出刊；研究记录先落盘再归档，不能用摘要冒充全文。
 - `hub/reader/magazine.py`：三联生活周刊每日选读；先读 `hub/MAGAZINE.md`。文字版按明确文章边界提取，proofread.py 逐段保守精校并验证覆盖后，网页提供精校原文和 AI 总结。用户已授权每篇默认自动发送个人 Kindle，总结在前、原文在后；独立 outbox，accepted/uncertain 不自动重发。原文和总结分别由用户点击“存到 Flomo”后归档，长文完整分段，持久去重；不因测试或部署自动创建笔记。读取与研报共用 IMA 预算，不发百度网盘，私人源刊/精校检查点/数据库不提交 Git。

@@ -18,6 +18,8 @@ from starlette.responses import JSONResponse
 spec=importlib.util.spec_from_file_location('yuejian_ima_source',Path(__file__).with_name('ima_source.py'))
 source=importlib.util.module_from_spec(spec);spec.loader.exec_module(source)
 TRACKS=source.TRACKS
+summary_spec=importlib.util.spec_from_file_location('reports_summary_engine',Path(__file__).with_name('summary_engine.py'))
+summary_engine=importlib.util.module_from_spec(summary_spec);summary_spec.loader.exec_module(summary_engine)
 
 
 def now(): return dt.datetime.now(dt.timezone.utc).isoformat()
@@ -69,12 +71,15 @@ class Reports:
             db.execute("UPDATE jobs SET state='error',error='服务重启，任务未完成，可重新操作' WHERE state='running'")
             db.execute("UPDATE scans SET state='error',detail='服务重启，扫描未完成，可手动检查' WHERE state='running'")
             db.execute("UPDATE reports SET flomo_state='uncertain' WHERE flomo_state='sending'")
+            if 'summary_metadata' not in {r['name'] for r in db.execute('PRAGMA table_info(reports)')}:
+                db.execute('ALTER TABLE reports ADD COLUMN summary_metadata TEXT')
         self.db.chmod(0o600)
 
     def config(self):
         path=self.data/'config.json'
         c=json.loads(path.read_text()) if path.is_file() else {}
         c.setdefault('enabled',os.environ.get('IMA_ENABLED','0')=='1')
+        c.setdefault('summary_engine','summarize')
         c.setdefault('knowledge_base_id',os.environ.get('IMA_KNOWLEDGE_BASE_ID','ima_kb_CRev9bxL'))
         c.setdefault('report_root',os.environ.get('IMA_REPORT_ROOT','folder_7392377530491008'))
         c.setdefault('legacy_runs',os.environ.get('IMA_LEGACY_RUNS',''))
@@ -107,7 +112,7 @@ class Reports:
             # A changed source invalidates AI output, but never clears personal read state.
             row=db.execute('SELECT text_hash FROM reports WHERE id=?',(mid,)).fetchone()
             changed=row and row['text_hash'] and row['text_hash']!=fingerprint(text)
-            if changed: db.execute('UPDATE reports SET analysis=NULL,evidence=NULL,ai_reviewed_at=NULL WHERE id=?',(mid,))
+            if changed: db.execute('UPDATE reports SET analysis=NULL,evidence=NULL,ai_reviewed_at=NULL,summary_metadata=NULL WHERE id=?',(mid,))
             db.execute("UPDATE reports SET text_path=?,text_hash=?,extract_state='cached',last_error=NULL WHERE id=?",
                        (path.name,fingerprint(text),mid))
 
@@ -239,15 +244,19 @@ class Reports:
                         evidence.append({'quote':quote,'claim':str(ev.get('claim',''))[:1000],'page':page})
             except (ValueError,KeyError,TypeError): raise ValueError('AI 阅读结果格式无效，未保存为完成，请重试') from None
         if len(evidence)<2: raise ValueError('可核验原文证据不足，未标记为 AI 已分析')
-        analysis=self.ai('依据这份研报的阅读笔记和已匹配原文的证据，生成中文分析。只使用这些材料。'
+        prompt=('依据这份研报的阅读笔记和已匹配原文的证据，生成中文分析。只使用这些材料。'
             'notes 是同一报告从头至尾的连续分段笔记，必须综合各段；不要把末尾免责声明当成整篇正文。'
             '覆盖核心命题与新增变化、2至4项关键事实、机制与瓶颈、同口径比较、替代解释、假设与风险、'
             '支持和不支持的结论以及具体后续验证信号。没有证据的栏目直说不足，不凑模板。'
-            '区分研报观点、预测和你的分析。不得推荐买卖股票。约700字。页码只用给定页码，null标“页码未核验”。',
-            json.dumps({'title':item['title'],'report_date':item['report_date'],'notes':notes,'evidence':evidence},ensure_ascii=False),max_tokens=12000)
+            '区分研报观点、预测和你的分析。不得推荐买卖股票。页码只用给定页码，null标“页码未核验”。')
+        payload=json.dumps({'title':item['title'],'report_date':item['report_date'],'notes':notes,'evidence':evidence},ensure_ascii=False)
+        metadata=None
+        if self.config()['summary_engine']=='summarize':
+            analysis,metadata=summary_engine.summarize(payload,item['title'],item['report_date'] or '报告日期未标注',cache_dir=self.data/'summary-drafts',instructions=prompt)
+        else:analysis=self.ai(prompt+'约700字。',payload,max_tokens=12000)
         with self.connect() as db:
-            db.execute('UPDATE reports SET analysis=?,evidence=?,ai_reviewed_at=?,last_error=NULL WHERE id=?',
-                (analysis,json.dumps(evidence,ensure_ascii=False),now(),mid))
+            db.execute('UPDATE reports SET analysis=?,evidence=?,ai_reviewed_at=?,summary_metadata=?,last_error=NULL WHERE id=?',
+                (analysis,json.dumps(evidence,ensure_ascii=False),now(),json.dumps(metadata,ensure_ascii=False) if metadata else None,mid))
         return analysis
 
     def scan(self):
@@ -312,9 +321,13 @@ class Reports:
         prompt+='保留机构、标题、报告日期与已验证页码；无页码标“页码未核验”。不能编造比较或计算结果，不给投资买卖建议。'
         payload={'edition_date':today(),'directory_date':date,'inventory':inventory,'read_reports':[
             {k:a[k] for k in ['id','title','category','report_date','analysis','evidence']} for a in analyses]}
-        body=self.ai(prompt,json.dumps(payload,ensure_ascii=False),max_tokens=16000)
+        if self.config()['summary_engine']=='summarize':
+            body,summary_metadata=summary_engine.summarize(json.dumps(payload,ensure_ascii=False),'行业投研早报｜'+today(),date,cache_dir=self.data/'summary-drafts',length=6000,max_output=10000,instructions=prompt)
+        else:
+            body=self.ai(prompt,json.dumps(payload,ensure_ascii=False),max_tokens=16000);summary_metadata=None
         coverage={'inventory':len(rows),'analysed':len(analyses),'unread':len(rows)-len(analyses),
                   'failed_attempts':len(errors),'errors':errors,'report_ids':[a['id'] for a in analyses]}
+        if summary_metadata:coverage['summary_metadata']=summary_metadata
         header=f'目录日期：{date}；目录 {len(rows)} 份，本期 AI 分析 {len(analyses)} 份，其余 {len(rows)-len(analyses)} 份未用于正文分析；处理失败 {len(errors)} 次。\n\n'
         eid=self.edition('行业投研早报｜'+today(),date,header+body,coverage,'阅见 AI 研报',key)
         return eid

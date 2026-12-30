@@ -43,6 +43,8 @@ SOURCE_NAMES = {'baidu':'百度热搜','bilibili-hot-search':'哔哩哔哩热搜
 TOKEN = secrets.token_urlsafe(32)
 POOL = concurrent.futures.ThreadPoolExecutor(max_workers=2)
 LOCK = threading.Lock()
+GENERATION_LOCK = threading.Lock()
+GENERATION_LOCKS = {}
 IMPORT_LOCK = threading.Lock()
 ACTIVE = {}
 LAST_IMPORT = {'at': None, 'error': None, 'added': 0}
@@ -96,7 +98,7 @@ def init():
         ''')
         if 'discovered_at' not in {r[1] for r in db.execute('PRAGMA table_info(articles)')}:
             db.execute('ALTER TABLE articles ADD COLUMN discovered_at TEXT')
-        for column in ('title_zh', 'title_translation_attempt', 'body_markdown', 'body_metadata'):
+        for column in ('title_zh', 'title_translation_attempt', 'body_markdown', 'body_metadata', 'summary_metadata'):
             if column not in {r[1] for r in db.execute('PRAGMA table_info(articles)')}:
                 db.execute('ALTER TABLE articles ADD COLUMN '+column+' TEXT')
         db.execute("UPDATE jobs SET state='error', error='服务重启，请重新操作',finished=? WHERE state='running'", (now(),))
@@ -199,6 +201,9 @@ def item(article_id):
 _WEB_SPEC = importlib.util.spec_from_file_location('yuejian_web_extract', HERE / 'web_extract.py')
 _WEB_EXTRACT = importlib.util.module_from_spec(_WEB_SPEC)
 _WEB_SPEC.loader.exec_module(_WEB_EXTRACT)
+_SUMMARY_SPEC=importlib.util.spec_from_file_location('yuejian_summary_engine',HERE/'summary_engine.py')
+_SUMMARY_ENGINE=importlib.util.module_from_spec(_SUMMARY_SPEC)
+_SUMMARY_SPEC.loader.exec_module(_SUMMARY_ENGINE)
 
 
 def public_url(url):
@@ -301,18 +306,27 @@ def title_translation_loop():
 
 
 def generate(article_id,action):
+    with GENERATION_LOCK:lock=GENERATION_LOCKS.setdefault(article_id,threading.Lock())
+    with lock:return _generate(article_id,action)
+
+
+def _generate(article_id,action):
     article = item(article_id)
     if article.get(action): return article[action]
     body = fetch_body(article)
     body = item(article_id).get('body_markdown') or body
     if action == 'summary':
-        chunks = [body[i:i+14000] for i in range(0,len(body),14000)]
-        if len(chunks)>1:
-            notes = [ai('提取这段正文的主要事实和结论，保留数字、时间、不确定性，用中文记录。',c) for c in chunks]
-            input_text = '\n\n'.join(notes)
-        else: input_text = body
-        result = ai('用中文总结整篇文章。格式为一段核心总结、3—5 条关键事实、必要的局限或不确定性。约 400—700 中文字。不要写标题层级或引用外部知识。',
-                    '文章标题：'+article['title']+'\n\n'+input_text)
+        metadata=None
+        if os.environ.get('NEWS_SUMMARY_ENGINE','summarize')=='summarize':
+            result,metadata=_SUMMARY_ENGINE.summarize(body,article['title'],article['source']+' '+article['url'],cache_dir=DATA/'summary-drafts')
+        else:
+            chunks = [body[i:i+14000] for i in range(0,len(body),14000)]
+            if len(chunks)>1:
+                notes = [ai('提取这段正文的主要事实和结论，保留数字、时间、不确定性，用中文记录。',c) for c in chunks]
+                input_text = '\n\n'.join(notes)
+            else: input_text = body
+            result = ai('用中文总结整篇文章。格式为一段核心总结、3—5 条关键事实、必要的局限或不确定性。约 400—700 中文字。不要写标题层级或引用外部知识。',
+                        '文章标题：'+article['title']+'\n\n'+input_text)
     else:
         # Translate every extracted paragraph, keeping chunks small enough for complete output.
         chunks=[]; current=''
@@ -324,6 +338,7 @@ def generate(article_id,action):
         if current.strip(): chunks.append(current)
         result = '\n\n'.join(ai('完整翻译提供的正文片段为简体中文，保留段落和事实；不要摘要、删减、添加开场白或续写。直接输出译文。',c) for c in chunks)
     with connect() as db:
+        if action=='summary':db.execute('UPDATE articles SET summary_metadata=? WHERE id=?',(json.dumps(metadata,ensure_ascii=False) if metadata else None,article_id))
         db.execute(f'UPDATE articles SET {action}=?,ai_model=?,ai_at=? WHERE id=?',
                    (result,os.environ.get('AI_MODEL'),now(),article_id))
     return result
