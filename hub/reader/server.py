@@ -455,7 +455,7 @@ def magazine_service():
     if MAGAZINE_SERVICE is None:
         spec=importlib.util.spec_from_file_location('yuejian_magazine',HERE/'magazine.py')
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-        MAGAZINE_SERVICE=module.Magazine(DATA/'magazine',ai,reports_service())
+        MAGAZINE_SERVICE=module.Magazine(DATA/'magazine',ai,reports_service(),kindle_config=kindle_service().config)
     return MAGAZINE_SERVICE
 
 async def magazine_api(request):return await magazine_service().api(request)

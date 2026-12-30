@@ -24,8 +24,14 @@ class MagazineTests(unittest.TestCase):
         self.m.catalog()
         with self.m.connect() as db:return dict(db.execute('SELECT * FROM issues LIMIT 1').fetchone())
     def answers(self):
-        self.ai.side_effect=[{'stories':[{'title':'目题章文','author':'作者','topic':'社会'}]},
-         {'title':'目题章文'},{'author':'作者','topic':'社会','lede':'一句导读','what':'文章讨论的问题','analysis':'观察和推理','takeaways':['问题一'],'limits':'这是历史资料'}]
+        self.entry['media_type']=13;self.entry['title']='三联生活周刊2025年第52期.txt'
+        self.ima.fetch.return_value='# 文章题目\n\n'+('这是原始文字，包含文章的论证与局限。'*200)
+        self.m.download_text=Mock(side_effect=lambda key:self.ima.fetch())
+        def answer(prompt,text,**kw):
+            if '逐段完整审阅' in prompt:return {'reviewed':[p['pid'] for p in json.loads(text)['paragraphs']],'replace':[],'flags':[]}
+            if '从候选中挑' in prompt:return {'title':'文章题目'}
+            return {'author':'作者','topic':'社会','lede':'一句导读','what':'文章讨论的问题'*20,'analysis':'观察和推理','takeaways':['问题一'],'limits':'这是历史资料'}
+        self.ai.side_effect=answer
     def request(self,path,method='GET',body=None):
         async def receive():return {'type':'http.request','body':json.dumps(body or {}).encode(),'more_body':False}
         scope={'type':'http','method':method,'path':'/api/magazine/'+path,'query_string':b'','headers':[],'path_params':{'path':path}}
@@ -59,24 +65,42 @@ class MagazineTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.m.fetch_issue(issue)
         with self.assertRaisesRegex(ValueError,'额度'):self.m.reserve_read('other')
     def test_daily_run_rereads_source_and_is_idempotent(self):
-        self.answers();day=self.m.run_daily();self.assertEqual(self.m.run_daily(),day)
-        a=self.m.item(day);self.assertEqual(a['article_title'],'目题章文');self.assertIsNone(a['read_at'])
-        self.assertEqual(self.ai.call_count,3);self.assertIn('字文始原是这',self.ai.call_args.args[1])
-        self.assertNotIn('text_path',self.request('item/'+day));self.assertNotIn('字文始原是这',a['body'])
+        self.answers();day=self.m.run_daily();calls=self.ai.call_count;self.assertEqual(self.m.run_daily(),day)
+        a=self.m.item(day);self.assertEqual(a['article_title'],'文章题目');self.assertIsNone(a['read_at'])
+        self.assertEqual(self.ai.call_count,calls);self.assertIn('这是原始文字',self.ai.call_args.args[1])
+        self.assertEqual(a['original'],self.ima.fetch.return_value);self.assertEqual(a['content_state'],'ready')
+        self.assertNotIn('text_path',self.request('item/'+day));self.assertNotIn('这是原始文字',a['body'])
         status=self.request('status');self.assertEqual(status['unread'],1)
         self.request('read','POST',{'day':day,'read':True});self.assertEqual(self.request('status')['unread'],0)
     def test_non_source_title_rejected(self):
-        self.ai.return_value={'stories':[{'title':'编名章文的造编'}]}
-        with self.assertRaisesRegex(ValueError,'完整文章'):self.m.explain(self.issue(),self.ima.fetch.return_value,[])
+        self.answers();self.ai.side_effect=None;self.ai.return_value={'title':'编造的文章名'}
+        with self.assertRaisesRegex(ValueError,'候选'):self.m.explain(self.issue(),self.ima.fetch.return_value,[])
     def test_incomplete_selected_article_not_published(self):
-        self.ai.side_effect=[{'stories':[{'title':'目题章文'}]},{'title':'目题章文'},{'error':'不完整'}]
-        with self.assertRaisesRegex(ValueError,'完整性'):self.m.explain(self.issue(),self.m.normalize_pdf_text(self.ima.fetch.return_value),[])
+        self.answers();answer=self.ai.side_effect
+        self.ai.side_effect=lambda prompt,text,**kw: {'error':'不完整'} if '指定文章写' in prompt else answer(prompt,text,**kw)
+        with self.assertRaisesRegex(ValueError,'完整性'):self.m.explain(self.issue(),self.ima.fetch.return_value,[])
+
+    def test_legacy_upgrade_preserves_read_and_identity(self):
+        self.answers();day=self.m.run_daily()
+        with self.m.connect() as db:db.execute("UPDATE editions SET content_state='legacy',original='',read_at='saved' WHERE day=?",(day,))
+        self.m.run_daily();a=self.m.item(day)
+        self.assertEqual(a['read_at'],'saved');self.assertEqual(a['article_title'],'文章题目');self.assertEqual(a['content_state'],'ready')
+
+    def test_automatic_kindle_dedup_and_uncertain_no_retry(self):
+        self.answers();day=magazine.today()
+        d=magazine.kindle.Kindle(self.root/'outbox',self.m.kindle_article,lambda a:a['original'],lambda key,action:self.m.item(day)['body'],sender=Mock(),book_builder=magazine.books.epub,config_provider=lambda:{'recipient':'reader@kindle.com','sender':'sender@example.org','host':'smtp.example.org','port':465})
+        self.m.delivery=d
+        self.m.run_daily();d.pool.shutdown(wait=True)
+        self.assertEqual(d.sender.call_count,1);self.assertEqual(self.m.item(day)['kindle']['state'],'accepted')
+        self.m.deliver(day);self.assertEqual(d.sender.call_count,1)
+        with d.connect() as db:db.execute("UPDATE jobs SET state='uncertain'")
+        self.m.deliver(day,retry=True);self.assertEqual(d.sender.call_count,1)
     def test_same_issue_other_format_not_reused(self):
-        self.answers();self.m.run_daily()
+        self.answers();self.m.run_daily();calls=self.ai.call_count
         self.ima.listing.side_effect=lambda folder:[{'media_id':'txt','title':'三联生活周刊2025年第52期.txt','media_type':13}]
         with patch.object(magazine,'today',return_value='2099-01-01'):
             with self.assertRaisesRegex(ValueError,'尚未讲解'):self.m.run_daily()
-        self.assertEqual(self.ai.call_count,3)
+        self.assertEqual(self.ai.call_count,calls)
     def test_disabled_schedule_does_not_run(self):
         with patch.object(self.m,'config',return_value={'enabled':False,'hour':6}),patch.object(self.m,'enqueue') as queued:
             self.m.tick();queued.assert_not_called()

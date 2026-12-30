@@ -42,10 +42,11 @@ def epub(path, article, summary, body):
 
 
 class Kindle:
-    def __init__(self,data,item,fetch_body,generate,sender=None):
+    def __init__(self,data,item,fetch_body,generate,sender=None,book_builder=None,config_provider=None):
         self.data=Path(data);self.data.mkdir(parents=True,exist_ok=True);self.data.chmod(0o700)
         self.db=self.data/'kindle.sqlite3';self.article=item;self.fetch_body=fetch_body;self.generate=generate
         self.sender=sender or self.send;self.lock=threading.Lock();self.pending=set()
+        self.book_builder=book_builder or epub;self.config_provider=config_provider
         self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=1)
         with self.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, article_id INTEGER, recipient TEXT, state TEXT, error TEXT, filename TEXT, message_id TEXT, created_at TEXT, UNIQUE(article_id,recipient))')
@@ -60,6 +61,7 @@ class Kindle:
         finally:db.close()
 
     def config(self):
+        if self.config_provider:return self.config_provider()
         p=self.data/'config.json';c=json.loads(p.read_text()) if p.is_file() else {}
         recipient=c.get('recipient') or os.environ.get('KINDLE_TO','')
         sender=os.environ.get('EMAIL_FROM','')
@@ -107,7 +109,7 @@ class Kindle:
                 if not body or len(body.strip())<600:raise ValueError('未读到足够原文正文，未发送 Kindle')
                 summary=self.generate(a['id'],'summary')
                 if not summary or len(summary.strip())<40:raise ValueError('AI 总结为空，未发送 Kindle')
-                epub(path,a,summary,body);self.update(key,filename=path.name)
+                self.book_builder(path,a,summary,body);self.update(key,filename=path.name)
             if not path.is_file():raise ValueError('本地 EPUB 丢失，已暂停发送')
             if path.stat().st_size>15_000_000:raise ValueError('文档超过本站邮件附件上限，已保留本机文件')
             msg=EmailMessage();msg['From']=c['sender'];msg['To']=j['recipient'];msg['Date']=formatdate(localtime=False)

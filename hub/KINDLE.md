@@ -2,6 +2,8 @@
 
 每条新闻的“发送到 Kindle”按钮生成 EPUB：中文 AI 整理总结在前，原语言的网页提取正文在后，附原标题、来源及原链接。无全文访问能力的链接明确失败；不绕过付费墙、不用 RSS 摘要替代原文，也不声称网页提取包含全部图片和表格。该操作不改变已读状态，不自动批量发送。
 
+三联每日选读是用户单独授权的例外：逐段保守精校后自动发送，总结在前、精校原文在后，独立 outbox 去重，沿用本地 Kindle/SMTP 配置。详见 MAGAZINE.md。测试均用 mock；用户本轮明确授权后可以对当日指定选读进行真实投递，报告只称 SMTP 接受。
+
 ## 新环境配置
 
 便携部署填写仓库根目录 .env.hub；旧 Mac 部署复用 .env。使用其中的 EMAIL_FROM、EMAIL_PASSWORD（SMTP 授权码）、EMAIL_SMTP_SERVER、EMAIL_SMTP_PORT。只支持 465 SSL 或 587 STARTTLS，使用 SSL_CERT_FILE 或 certifi CA 包正常验证 TLS，兼容旧 Mac 的系统证书链问题。QQ 一般为 smtp.qq.com:465。不要将密码写进命令行或公共配置。

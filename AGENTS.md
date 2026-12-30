@@ -19,7 +19,7 @@
 - `hub/reader`：网页、新闻阅读和公网登录保护。
 - `hub/reader/reports.py` / `ima_source.py`：IMA 研报、每日分析与正文缓存；部署与旧 Hermes 接管先读 `hub/RESEARCH.md`。验收前保持旧任务运行，确认新流程完整后只暂停指定旧任务；不把整个 Hermes 关掉。
 - `hub/reader/nutrition.py` / `nutrition_source.py`：营养阅读；先读 `hub/NUTRITION.md`，只处理新内容，旧历史只用于排重，不改旧 Flomo、不补旧编号。证据不足不出刊；研究记录先落盘再归档，不能用摘要冒充全文。
-- `hub/reader/magazine.py`：三联生活周刊每日选读；先读 `hub/MAGAZINE.md`，优先用文字版，严格保留期号与原题，只基于完整原文写原创讲解。读取与研报共用 IMA 预算，正文缓存私有，不发 Flomo 或百度网盘。
+- `hub/reader/magazine.py`：三联生活周刊每日选读；先读 `hub/MAGAZINE.md`。文字版按明确文章边界提取，proofread.py 逐段保守精校并验证覆盖后，网页提供精校原文和 AI 总结。用户已授权每篇默认自动发送个人 Kindle，总结在前、原文在后；独立 outbox，accepted/uncertain 不自动重发。读取与研报共用 IMA 预算，不发 Flomo 或百度网盘，私人源刊/精校检查点/数据库不提交 Git。
 - `hub/creators`：保留 MIT 许可的博主/转写/Flomo 引擎与适配代码。
 - `hub/config`：去除凭据的公共订阅源与兴趣偏好模板。
 - `local/hub`、`.env.hub`、`output`：本机运行状态，不提交。
@@ -31,6 +31,6 @@
 
 网页不添加独立的网盘入口、归档面板或音频横幅。每条新闻允许“生成朗读稿”按钮，后台保存 MP3＋TXT，不改变已读状态。
 
-Kindle 实现位于 hub/reader/kindle.py，部署先读 hub/KINDLE.md。仅用户点击文章按钮才发信，AI 总结在前、原语言正文在后；不可用 RSS 摘要冒充全文，不自动批量发送。收件地址、SMTP 凭据只写本机配置。SMTP 接受仅表示提交成功，不表示 Kindle 已入库。uncertain 必须先核对退信/Kindle，不自动重发。测试用 mock SMTP，真实测试发送需用户指定文章。
+Kindle 实现位于 hub/reader/kindle.py，部署先读 hub/KINDLE.md。普通新闻仅用户点击文章按钮才发信；三联每日选读按 MAGAZINE.md 的明确授权自动投递，AI 总结在前、原语言正文在后；不可用 RSS 摘要冒充全文，不自动批量发送。收件地址、SMTP 凭据只写本机配置。SMTP 接受仅表示提交成功，不表示 Kindle 已入库。uncertain 必须先核对退信/Kindle，不自动重发。测试用 mock SMTP，真实测试发送需用户指定文章。
 
 网页正文读取位于 hub/reader/web_extract.py；见 hub/WEB_EXTRACTION.md。新闻正文双格式缓存，旧纯文本继续有效；AI 使用结构版、Kindle 使用纯文本。下载保持 TLS 校验和公开地址检查，不使用关闭证书校验的下载回退，不把超时判作付费墙。正文提取失败不得以 RSS 摘要代替；验收不要发送真实邮件或归档。
