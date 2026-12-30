@@ -50,6 +50,12 @@ STOP = threading.Event()
 TITLE_LOCK = threading.Lock()
 TITLE_REQUESTS = set()
 
+def engine_enabled():
+    return os.environ.get('READER_ENGINE_ENABLED','1' if (ROOT/'local/creator-engine').exists() else '0')=='1'
+
+def engine_url():
+    return 'http://127.0.0.1:'+os.environ.get('READER_ENGINE_PORT','8789')
+
 def now():
     return datetime.now(timezone.utc).isoformat(timespec='microseconds')
 

@@ -7,6 +7,13 @@ from douyin_live_sense.capture_clients import UncertainWrite, normalized_memo
 from douyin_live_sense.storage import Storage
 
 
+def test_flomo_bare_url_autolink_equivalence_preserves_destination_checks():
+    url = 'https://doi.org/10.3389/fnut.2026.1969222'
+    assert normalized_memo('论文：'+url) == normalized_memo('论文：['+url+']('+url+')')
+    assert normalized_memo(url) != normalized_memo('['+url+'](https://example.org/changed)')
+    assert normalized_memo('4.49 kg '+url) != normalized_memo('4.94 kg ['+url+']('+url+')')
+
+
 @pytest.mark.parametrize(
     "value,platform,video,part",
     [

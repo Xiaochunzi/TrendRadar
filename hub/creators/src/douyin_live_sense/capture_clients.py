@@ -92,6 +92,9 @@ def memos_in(value):
 
 def normalized_memo(value):
     value = html.unescape(value)
+    # flomo may serialize a bare URL as an autolink. Only identical label/target
+    # is equivalent; do not hide a changed destination or arbitrary link text.
+    value = re.sub(r"\[(https?://[^\s\[\]]+)\]\(\1\)", r"\1", value)
     value = re.sub(r"<br\s*/?>", "\n", value, flags=re.I)
     value = re.sub(r"<(https?://[^<>\s]+)>", r"\1", value)
     value = re.sub(r"</?(?:mark|u|strong|b)>", "", value, flags=re.I)

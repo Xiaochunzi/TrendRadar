@@ -129,6 +129,92 @@ class NutritionTests(unittest.TestCase):
         try:self.assertIsNotNone(other.item(day)['read_at'])
         finally:other.close()
 
+    def draft(self,reliability=None):
+        return {'title':'饮食干预对训练有什么帮助？','sections':{
+            '结论与量级':'仅依据这篇研究讨论饮食干预结果，不将群体均值当作个人保证。'*7,
+            '可靠性与适用范围':reliability or '证据为中等，依据编辑综合判断。年龄范围可以涵盖四十岁以上，但没有单独报告训练男性的结果，因此应用存在人群外推。'*4,
+            '对你怎么用':'把研究发现与个人情况区分开来，不把尚不明确的效果当作已证明的获益，保留风险与适用范围。'*5}}
+
+    def approved(self,**change):
+        return dict({'approved':True,'duplicate':False,'unsupported_claims':[],'numeric_errors':[],
+            'population_disclosed':True,'risk_disclosed':True,'four_part_ready':True,'reason':'原文支持'},**change)
+
+    def test_population_not_matched_is_not_age_exclusion(self):
+        a=dict(self.a,age_coverage='included')
+        self.m.validate_draft(self.draft(),a)
+        bad=self.draft(('中等证据，编辑综合判断。原文未纳入40岁以上年龄段，结论属外推。')*7)
+        with self.assertRaisesRegex(ValueError,'不能将未分层'):self.m.validate_draft(bad,a)
+        self.m.validate_draft(bad,dict(a,age_coverage='excluded'))
+
+    def test_grade_very_low_chinese_synonyms_are_same_level(self):
+        a=dict(self.a,quality='很低',quality_basis='原文GRADE')
+        draft=self.draft('原文GRADE证据为极低，不能将群体平均值作为个人保证。纳入成人的年龄范围可以涵盖四十岁以上，但未单独报告训练男性的结果，需要说明人群外推。'*4)
+        self.m.validate_draft(draft,a)
+        with self.assertRaisesRegex(ValueError,'证据等级'):self.m.validate_draft(draft,dict(a,quality='高'))
+
+    def test_rejected_draft_repaired_and_independently_reviewed(self):
+        bad=self.draft(('中等证据，编辑综合判断。原文未纳入该年龄段，结论属外推。')*7)
+        self.ai.side_effect=[json.dumps(bad),json.dumps(self.draft()),json.dumps(self.approved())]
+        title,body,review=self.m.write(self.paper,self.ev,self.sel)
+        self.assertTrue(review['approved']);self.assertIn('没有单独报告',body)
+        record=json.loads((self.root/'papers'/(n.digest(self.paper['doi'])+'.drafts.json')).read_text())
+        self.assertEqual(len(record['revisions']),2)
+        self.assertIn('未分层',record['revisions'][0]['validation_error'])
+        self.assertIsNone(record['revisions'][1]['validation_error'])
+        self.memo.assert_not_called()
+
+    def test_numeric_review_repair_is_bounded_and_never_self_approved(self):
+        rejected=self.approved(approved=False,numeric_errors=['不支持的量级'],reason='数字错误')
+        self.ai.side_effect=[json.dumps(self.draft()),json.dumps(rejected),json.dumps(self.draft()),json.dumps(rejected),json.dumps(self.draft()),json.dumps(rejected)]
+        with self.assertRaisesRegex(ValueError,'两次修订仍未通过'):self.m.write(self.paper,self.ev,self.sel)
+        self.assertEqual(self.ai.call_count,6);self.memo.assert_not_called()
+        with self.m.connect() as db:self.assertEqual(db.execute('SELECT count(*) FROM editions').fetchone()[0],0)
+
+    def test_cached_recovery_keeps_attempt_budget_and_daily_idempotence(self):
+        self.config(enabled=True,auto_flomo=False)
+        stem=self.root/'papers'/n.digest(self.paper['doi'])
+        stem.with_suffix('.xml').write_text('<article/>')
+        stem.with_suffix('.metadata.json').write_text(json.dumps({'paper':self.paper,'selection':self.sel,'verification':self.full['verification']}))
+        with self.m.connect() as db:
+            for _ in range(3):db.execute('INSERT INTO attempts(day,doi,topic,state,created_at) VALUES(?,?,?,?,?)',(n.today(),self.paper['doi'],'日常饮食','rejected',n.now()))
+        with patch.object(n.source,'cached_fulltext',return_value=dict(self.full,xml='<article/>')),patch.object(n.source,'Literature',side_effect=AssertionError('不得重新检索')),patch.object(self.m,'evidence',return_value=self.ev),patch.object(self.m,'write',return_value=('修订后的论文问题？','正文',self.approved())):
+            self.assertEqual(self.m.run_daily(),n.today());self.assertEqual(self.m.run_daily(),n.today())
+        with self.m.connect() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM attempts').fetchone()[0],3)
+            self.assertEqual(db.execute('SELECT count(*) FROM editions').fetchone()[0],1)
+            self.assertEqual(db.execute('SELECT count FROM recoveries').fetchone()[0],1)
+        self.memo.assert_not_called()
+
+    def test_recovery_archive_error_does_not_hide_published_edition(self):
+        self.config(enabled=True,auto_flomo=True)
+        stem=self.root/'papers'/n.digest(self.paper['doi']);stem.with_suffix('.xml').write_text('<article/>')
+        stem.with_suffix('.metadata.json').write_text(json.dumps({'paper':self.paper,'selection':self.sel,'verification':self.full['verification']}))
+        with self.m.connect() as db:
+            for _ in range(3):db.execute('INSERT INTO attempts(day,doi,topic,state,created_at) VALUES(?,?,?,?,?)',(n.today(),self.paper['doi'],'日常饮食','rejected',n.now()))
+        with patch.object(n.source,'cached_fulltext',return_value=dict(self.full,xml='<article/>')),patch.object(self.m,'evidence',return_value=self.ev),patch.object(self.m,'write',return_value=('论文恢复后的问题？','正文',self.approved())),patch.object(self.m,'archive',side_effect=ValueError('归档暂不可用')):
+            self.assertEqual(self.m.run_daily(),n.today())
+        self.assertEqual(self.m.item(n.today())['archive_error'],'归档暂不可用')
+        with self.m.connect() as db:self.assertEqual(db.execute('SELECT state FROM runs').fetchone()[0],'published')
+
+    def test_failed_cached_recovery_stops_after_two_tries(self):
+        stem=self.root/'papers'/n.digest(self.paper['doi']);stem.with_suffix('.xml').write_text('<article/>')
+        stem.with_suffix('.metadata.json').write_text(json.dumps({'paper':self.paper,'selection':self.sel,'verification':self.full['verification']}))
+        with self.m.connect() as db:
+            for _ in range(3):db.execute('INSERT INTO attempts(day,doi,topic,state,created_at) VALUES(?,?,?,?,?)',(n.today(),self.paper['doi'],'日常饮食','rejected',n.now()))
+        with patch.object(n.source,'cached_fulltext',side_effect=ValueError('校验值不匹配')):
+            for _ in range(2):
+                with self.assertRaisesRegex(ValueError,'校验值'):self.m.run_daily()
+            with self.assertRaisesRegex(ValueError,'恢复两次'):self.m.run_daily()
+        self.memo.assert_not_called()
+
+    def test_evidence_checkpoint_requires_complete_notes_and_matched_quotes(self):
+        text='Methods population findings quality and risk. '*150
+        ev={'text_chars':len(text),'notes':['本段完整笔记'],'quotes':[{'chunk':1,'quote':'Methods population findings','kind':k} for k in ('population','effect','quality','risk')]}
+        self.m.validate_checkpoint(ev,{'text':text})
+        with self.assertRaisesRegex(ValueError,'覆盖'):self.m.validate_checkpoint(dict(ev,notes=[]),{'text':text})
+        bad=dict(ev,quotes=[dict(q,quote='Fabricated source text which is absent') for q in ev['quotes']])
+        with self.assertRaisesRegex(ValueError,'原文分段'):self.m.validate_checkpoint(bad,{'text':text})
+
 
 class LiteratureTests(unittest.TestCase):
     def setUp(self):self.s=n.source.Literature();self.paper={'doi':'10.1/test','pmid':'123','pmcid':'PMC1','title':'Nutrition trial'}
@@ -147,6 +233,11 @@ class LiteratureTests(unittest.TestCase):
         rows=[row,dict(row,doi='10.1234/b',firstPublicationDate='2999-01-01'),dict(row,doi='10.1234/c',title='Retraction of a trial'),dict(row,doi='10.1234/d',isOpenAccess='N'),dict(row,doi='10.1234/e',pubTypeList={'pubType':['Observational Study']})]
         self.s.get=Mock(return_value={'resultList':{'result':rows}})
         self.assertEqual(len(self.s.search('日常饮食',dt.date(2026,12,27))),1)
+
+    def test_cached_fulltext_rejects_tampered_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/'paper.xml';p.write_text('<article/>')
+            with self.assertRaisesRegex(ValueError,'校验值'):n.source.cached_fulltext(self.paper,p,{'sha256':'wrong'})
 
 
 if __name__=='__main__':unittest.main()

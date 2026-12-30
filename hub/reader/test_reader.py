@@ -37,6 +37,18 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(article['summary'],'existing summary')
         self.m.init()
         self.assertEqual(self.m.item(1)['body'],'Original body')
+
+    def test_nutrition_memo_bridge_has_live_engine_helpers_and_stable_key(self):
+        import hashlib
+        self.assertTrue(callable(self.m.engine_enabled));self.assertTrue(callable(self.m.engine_url))
+        response=Mock(status_code=200);response.json.return_value={'id':'verified-memo'}
+        session=Mock();session.post.return_value=response
+        with patch.object(self.m,'engine_enabled',return_value=True),patch.object(self.m.requests,'Session',return_value=session):
+            self.assertEqual(self.m.report_memo('nutrition:10.1234/test','核验正文'),{'id':'verified-memo'})
+        args,kwargs=session.post.call_args
+        self.assertTrue(args[0].startswith('http://127.0.0.1:'))
+        self.assertTrue(args[0].endswith('/api/integration/news-memo'))
+        self.assertEqual(kwargs['json'],{'key':hashlib.sha256(b'nutrition:10.1234/test').hexdigest(),'content':'核验正文'})
     def test_legacy_cache_needs_no_network(self):
         with self.m.connect() as db:
             db.execute("UPDATE articles SET body='Legacy cached text' WHERE id=1")

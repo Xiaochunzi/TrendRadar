@@ -36,6 +36,32 @@ def parse_json(text):
     return json.loads(re.sub(r'^```(?:json)?\s*|\s*```$', '', text.strip()))
 
 
+def cached_fulltext(paper,path,verification):
+    """Recover only the exact previously verified JATS; never a synopsis."""
+    data=path.read_bytes()
+    if not verification.get('sha256') or hashlib.sha256(data).hexdigest()!=verification['sha256']:
+        raise ValueError('缓存全文校验值不匹配，未恢复')
+    if verification.get('doi')!=paper['doi'] or verification.get('pmid')!=paper['pmid']:
+        raise ValueError('缓存核验记录与论文身份不匹配')
+    try:root=ET.fromstring(data)
+    except ET.ParseError:raise ValueError('缓存全文 XML 无效') from None
+    ids={x.get('pub-id-type'):''.join(x.itertext()).strip() for x in root.findall('./front/article-meta/article-id')}
+    title=root.find('./front/article-meta/title-group/article-title')
+    if root.tag!='article' or title is None or clean_doi(ids.get('doi'))!=paper['doi'] or ids.get('pmid')!=paper['pmid'] or not compatible(''.join(title.itertext()),paper['title']):
+        raise ValueError('缓存全文与原论文不匹配')
+    if root.get('article-type') in ('retraction','withdrawal','abstract','correction'):raise ValueError('缓存不是可用研究全文')
+    body=root.find('body')
+    if body is None:raise ValueError('缓存缺少全文正文')
+    sections=[];abstract=root.find('./front/article-meta/abstract')
+    if abstract is not None:sections.append('[摘要]\n'+''.join(abstract.itertext()))
+    for child in body:
+        text=' '.join(t.strip() for t in child.itertext() if t.strip())
+        if text:sections.append(text)
+    text='\n\n'.join(sections)
+    if not 4000<=len(text)<=220000 or len(text)!=verification.get('chars'):raise ValueError('缓存全文覆盖与核验记录不一致')
+    return {'xml':data.decode('utf-8'),'text':text,'verification':verification}
+
+
 class Literature:
     def __init__(self):
         self.session=requests.Session();self.session.trust_env=False
