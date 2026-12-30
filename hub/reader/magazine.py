@@ -254,9 +254,14 @@ class Magazine:
             parts.append('## 可以带走的思考\n\n'+'\n'.join('• '+str(x).strip() for x in points[:4] if str(x).strip()))
         limits=str(chosen.get('limits') or '').strip()
         if limits:parts.append('## 阅读边界\n\n'+limits)
+        body='\n\n'.join(parts)
+        if self.config().get('summary_engine','legacy')=='summarize':
+            body,metadata=sibling('magazine_summary').summarize(article_source,match['title'],issue['title'],cache_dir=self.data/'summarize-drafts')
+            metadata['previous_body']='\n\n'.join(parts)
+            proof_report['summary']=metadata
         return {'article_title':match['title'],'author':str(chosen.get('author') or match.get('author') or '').strip(),
           'topic':str(chosen.get('topic') or match.get('topic') or '综合').strip(),'lede':str(chosen.get('lede') or '').strip(),
-          'body':'\n\n'.join(parts),'original':article_source,'proof_report':proof_report}
+          'body':body,'original':article_source,'proof_report':proof_report}
 
     def run_daily(self):
         day=today();c=self.config()

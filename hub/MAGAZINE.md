@@ -28,6 +28,12 @@ Kindle 使用 KINDLE.md 的本地收件地址与 SMTP 凭据，三联单独使�
 
 ## 状态与维护
 
+### Summarize 试验总结引擎
+
+在支持 Node.js 24+ 的环境中，独立目录执行 `npm install --ignore-scripts --save-exact @steipete/summarize@0.31.2`。把安装后可执行文件的绝对路径设为 `MAGAZINE_SUMMARIZE_BIN`；Mac 默认路径为 `~/Applications/yuejian-tools/summarize/node_modules/.bin/summarize`。本机 magazine/config.json 设置 `summary_engine: "summarize"` 启用，改回 `legacy` 恢复旧流程。第三方项目为 MIT，来源 https://github.com/steipete/summarize 。
+
+magazine_summary.py 将完整精校正文通过 stdin 传给实际 CLI，使用其内置总结提示、中文输出和 6000 字符目标，复用 AI_API_BASE/AI_API_KEY/AI_MODEL 的 OpenAI 兼容接口，不自动切换其他提供商。隔离临时 HOME、关闭第三方缓存及 CLI 回退；私有草稿存于 summarize-drafts，失败重试复用草稿但重新核验。AI 独立核对原文中的人物、数字、年份、因果与观点；不通过则停止发布，不静默回退。AI 核验并非人工事实核查。网页标注试验引擎，旧版简短总结折叠保留用于对比。历史已经 accepted/uncertain 的 Kindle 投递不会因为总结替换而重发；Flomo 已冻结的内容也不覆盖。
+
 READER_DATA/magazine/ 包含 magazine.sqlite3、texts/ 源刊缓存、proofreading/ 校对检查点、kindle/ outbox 和 config.json。均为私人数据，不提交 Git；原文只经已有登录保护的 item API 提供。每日任务与个人已读分别记录，迁移使用 SQLite backup API，并复制整个数据目录，尤其保留 Kindle 去重数据库和检查点。初始化会添加兼容字段，不删除旧记录。精校/发送过程中先等队列空闲再重启，避免中断模型批次与 SMTP。
 
 API：GET /api/magazine/status、list?state=all|unread|read、item/YYYY-MM-DD、job/ID；POST read、action、kindle（仅 error 可重试）。沿用网页登录、回环监听与 CSRF 防护。测试：python -m unittest discover -s hub/reader -p test_magazine.py。
