@@ -32,7 +32,9 @@ class Magazine:
             CREATE TABLE IF NOT EXISTS editions(day TEXT PRIMARY KEY,issue_id TEXT UNIQUE NOT NULL,issue_title TEXT NOT NULL,article_title TEXT NOT NULL,author TEXT,topic TEXT NOT NULL,lede TEXT NOT NULL,body TEXT NOT NULL,read_at TEXT,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS runs(day TEXT PRIMARY KEY,state TEXT NOT NULL,detail TEXT NOT NULL,started_at TEXT NOT NULL,finished_at TEXT);
             CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,action TEXT NOT NULL,state TEXT NOT NULL,error TEXT,created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS flomo_parts(day TEXT NOT NULL,kind TEXT NOT NULL,part INTEGER NOT NULL,content TEXT NOT NULL,state TEXT NOT NULL,memo_id TEXT,error TEXT,PRIMARY KEY(day,kind,part));
             ''')
+            db.execute("UPDATE flomo_parts SET state='uncertain',error='服务重启，稍后点击仅核验已有归档' WHERE state='sending'")
             db.execute("UPDATE jobs SET state='error',error='服务重启，任务中断，可重新检查' WHERE state='running'")
             db.execute("UPDATE runs SET state='interrupted',detail='服务重启，今天的处理已中断，可手动恢复' WHERE state='running'")
             columns={r['name'] for r in db.execute('PRAGMA table_info(issues)')}
@@ -43,6 +45,7 @@ class Magazine:
             for name,definition in [('original',"TEXT NOT NULL DEFAULT ''"),('proof_report',"TEXT NOT NULL DEFAULT '{}'"),('content_state',"TEXT NOT NULL DEFAULT 'legacy'")]:
                 if name not in columns:db.execute('ALTER TABLE editions ADD COLUMN '+name+' '+definition)
         self.delivery=None
+        self.flomo_pending=set()
         if kindle_config:
             self.delivery=kindle.Kindle(self.data/'kindle',self.kindle_article,lambda a:a['original'],lambda key,action:self.item(self.day_key(key))['body'],book_builder=books.epub,config_provider=kindle_config)
 
@@ -338,7 +341,58 @@ class Magazine:
         with self.connect() as db:r=db.execute('SELECT * FROM editions WHERE day=?',(day,)).fetchone()
         if not r:raise ValueError('这一天尚无《三联生活周刊》讲解')
         a=dict(r);a['proof_report']=json.loads(a['proof_report']);a['kindle']=self.delivery_status(day)
+        a['flomo']={kind:self.flomo_status(day,kind) for kind in ('summary','original')}
         return a
+
+    def flomo_status(self,day,kind):
+        with self.connect() as db:rows=db.execute('SELECT state,error FROM flomo_parts WHERE day=? AND kind=? ORDER BY part',(day,kind)).fetchall()
+        if not rows:return {'state':'new','saved':0,'total':0}
+        states=[r['state'] for r in rows]
+        state='saved' if all(x=='saved' for x in states) else 'sending' if 'sending' in states else 'uncertain' if 'uncertain' in states else 'pending'
+        return {'state':state,'saved':states.count('saved'),'total':len(rows),'error':next((r['error'] for r in rows if r['error']),None)}
+
+    def enqueue_flomo(self,day,kind):
+        if kind not in ('summary','original'):raise ValueError('请选择原文或 AI 总结')
+        a=self.item(day)
+        if a['content_state']!='ready':raise ValueError('请先完成全文精校，再存到 Flomo')
+        if self.quota_service is None or not callable(getattr(self.quota_service,'save_memo',None)):raise ValueError('Flomo 归档服务尚未连接')
+        key=(day,kind)
+        with self.lock:
+            if key in self.flomo_pending:return self.flomo_status(day,kind)
+            with self.connect() as db:
+                rows=db.execute('SELECT state FROM flomo_parts WHERE day=? AND kind=?',(day,kind)).fetchall()
+                if rows and all(r['state']=='saved' for r in rows):return self.flomo_status(day,kind)
+                if not rows:
+                    text=a['original'] if kind=='original' else a['body']
+                    # Convert headings to supported bold; keep the entire selected text.
+                    text=re.sub(r'(?m)^#{1,6}\s+(.+)$',lambda m:'**'+m[1]+'**',text)
+                    chunks=[text[i:i+3800] for i in range(0,len(text),3800)]
+                    label='精校原文' if kind=='original' else 'AI 总结与讲解'
+                    url=self.quota_service.config().get('reader_url','').rstrip('/')
+                    if not url.startswith(('https://','http://')):url=''
+                    for i,chunk in enumerate(chunks,1):
+                        content='**'+a['article_title']+'**\n'+label+'（'+str(i)+'/'+str(len(chunks))+'）\n来源：'+a['issue_title']+'\n选读日期：'+day+'\nIMA 资料 ID：'+a['issue_id']+'\n\n'+chunk+'\n\n'+('网页阅读：'+url+'/#magazine\n' if url else '')+'#Resources/trendradar'
+                        if len(content)>4900:raise ValueError('来源信息过长，未截断正文或发送')
+                        db.execute('INSERT INTO flomo_parts VALUES(?,?,?,?,?,NULL,NULL)',(day,kind,i,content,'pending'))
+            self.flomo_pending.add(key)
+            self.pool.submit(self.save_flomo,day,kind)
+        return self.flomo_status(day,kind)
+
+    def save_flomo(self,day,kind):
+        try:
+            with self.connect() as db:rows=db.execute('SELECT * FROM flomo_parts WHERE day=? AND kind=? ORDER BY part',(day,kind)).fetchall()
+            for row in rows:
+                if row['state']=='saved':continue
+                with self.connect() as db:db.execute("UPDATE flomo_parts SET state='sending',error=NULL WHERE day=? AND kind=? AND part=?",(day,kind,row['part']))
+                try:
+                    result=self.quota_service.save_memo('magazine:'+day+':'+kind+':'+str(row['part']),row['content'])
+                    if not isinstance(result,dict) or not result.get('id'):raise ValueError('归档回执缺失')
+                    with self.connect() as db:db.execute("UPDATE flomo_parts SET state='saved',memo_id=?,error=NULL WHERE day=? AND kind=? AND part=?",(str(result['id']),day,kind,row['part']))
+                except Exception:
+                    with self.connect() as db:db.execute("UPDATE flomo_parts SET state='uncertain',error='保存尚未确认，再次点击仅核验，不盲目重复创建' WHERE day=? AND kind=? AND part=?",(day,kind,row['part']))
+                    break
+        finally:
+            with self.lock:self.flomo_pending.discard((day,kind))
 
     def enqueue(self):
         with self.lock,self.connect() as db:
@@ -415,6 +469,7 @@ class Magazine:
             if path=='read':
                 with self.connect() as db:db.execute('UPDATE editions SET read_at=? WHERE day=?',(now() if body.get('read',True) else None,str(body.get('day',''))))
                 return JSONResponse({'ok':True})
+            if path=='flomo':return JSONResponse(self.enqueue_flomo(str(body.get('day','')),str(body.get('kind',''))))
             if path=='kindle':
                 day=str(body.get('day',''));self.deliver(day,retry=True);return JSONResponse(self.delivery_status(day))
             if path=='action':return JSONResponse({'job_id':self.enqueue()})

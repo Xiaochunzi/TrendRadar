@@ -105,4 +105,48 @@ class MagazineTests(unittest.TestCase):
         with patch.object(self.m,'config',return_value={'enabled':False,'hour':6}),patch.object(self.m,'enqueue') as queued:
             self.m.tick();queued.assert_not_called()
 
+    def test_flomo_summary_and_original_independent_deduplicated(self):
+        self.answers();day=self.m.run_daily();a=self.m.item(day)
+        with self.m.connect() as db:db.execute('UPDATE editions SET original=? WHERE day=?',(a['original']*3,day))
+        self.quota.save_memo=Mock(return_value={'id':'memo-id'})
+        for kind in ('summary','original'):
+            self.m.enqueue_flomo(day,kind)
+            # Drain worker without replacing the application's executor.
+            self.m.pool.submit(lambda:None).result(timeout=5)
+            self.assertEqual(self.m.item(day)['flomo'][kind]['state'],'saved')
+        calls=self.quota.save_memo.call_count
+        self.assertGreaterEqual(calls,3)
+        self.m.enqueue_flomo(day,'summary');self.m.enqueue_flomo(day,'original')
+        self.assertEqual(self.quota.save_memo.call_count,calls)
+        with self.m.connect() as db:
+            original=db.execute("SELECT content FROM flomo_parts WHERE kind='original' ORDER BY part").fetchall()
+            summary=db.execute("SELECT content FROM flomo_parts WHERE kind='summary'").fetchall()
+        self.assertIn('文章讲了什么',summary[0]['content'])
+        self.assertIn('这是原始文字',original[0]['content'])
+        self.assertTrue(all(len(r['content'])<=4900 for r in original))
+        self.assertIsNone(self.m.item(day)['read_at'])
+
+    def test_flomo_uncertain_partial_resume_and_frozen_content(self):
+        self.answers();day=self.m.run_daily()
+        a=self.m.item(day)
+        with self.m.connect() as db:db.execute('UPDATE editions SET original=? WHERE day=?',(a['original']*3,day))
+        self.quota.save_memo=Mock(side_effect=[{'id':'first'},ValueError('网络中断')])
+        self.m.enqueue_flomo(day,'original');self.m.pool.submit(lambda:None).result(timeout=5)
+        state=self.m.item(day)['flomo']['original']
+        self.assertEqual(state['state'],'uncertain');self.assertEqual(state['saved'],1)
+        with self.m.connect() as db:before=[dict(r) for r in db.execute('SELECT * FROM flomo_parts ORDER BY part')]
+        with self.m.connect() as db:db.execute("UPDATE editions SET original='后来改过的内容' WHERE day=?",(day,))
+        self.quota.save_memo=Mock(return_value={'id':'verified'})
+        self.m.enqueue_flomo(day,'original');self.m.pool.submit(lambda:None).result(timeout=5)
+        self.assertEqual(self.quota.save_memo.call_count,len(before)-1)
+        self.assertNotIn(':1',self.quota.save_memo.call_args_list[0].args[0])
+        self.assertEqual(self.quota.save_memo.call_args_list[0].args[1],before[1]['content'])
+        self.assertEqual(self.m.item(day)['flomo']['original']['state'],'saved')
+
+    def test_flomo_invalid_kind_or_unproofread_rejected(self):
+        self.answers();day=self.m.run_daily()
+        with self.assertRaises(ValueError):self.m.enqueue_flomo(day,'other')
+        with self.m.connect() as db:db.execute("UPDATE editions SET content_state='legacy' WHERE day=?",(day,))
+        with self.assertRaisesRegex(ValueError,'精校'):self.m.enqueue_flomo(day,'original')
+
 if __name__=='__main__':unittest.main()
