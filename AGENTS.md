@@ -16,6 +16,8 @@
 
 ## 代码与数据边界
 
+- `hub/reader/daily_kindle.py`：用户启用后，次日北京时间 07:00 合并三联、营养、订阅抖音博主及直播，发一个有章节目录的 EPUB；详见 `hub/DAILY_KINDLE.md`。启用时抑制三联单篇自动邮件，保留旧回执；仅只读访问 creator 数据库。总结失败、在播及转写未完成内容顺延，accepted/uncertain 不重发；测试用模拟 SMTP。
+
 - `hub/reader`：网页、新闻阅读和公网登录保护。
 - `hub/reader/summary_engine.py`：新闻、三联和研报最终总结共用的 Summarize 适配器，安装与回滚先读 `hub/SUMMARIES.md`；原文提取、取证、营养审核、完整转写不替换。历史总结不批量重算，测试不触发真实外部发送。
 - `hub/reader/reports.py` / `ima_source.py`：IMA 研报、每日分析与正文缓存；部署与旧 Hermes 接管先读 `hub/RESEARCH.md`。验收前保持旧任务运行，确认新流程完整后只暂停指定旧任务；不把整个 Hermes 关掉。

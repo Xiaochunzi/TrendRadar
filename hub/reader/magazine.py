@@ -331,9 +331,12 @@ class Magazine:
         except (ValueError,OSError):return {'state':'unconfigured'}
         with self.delivery.connect() as db:
             rows=db.execute('SELECT state,error FROM jobs WHERE article_id=? ORDER BY created_at DESC',(int(day.replace('-','')),)).fetchall()
-        return dict(rows[0]) if rows else {'state':'pending'}
+        if rows:return dict(rows[0])
+        if getattr(self,'daily_bundle',lambda:False)():return self.bundle_status('magazine:'+day)
+        return {'state':'pending'}
 
     def deliver(self,day,retry=False):
+        if not retry and getattr(self,'daily_bundle',lambda:False)():return
         if not self.delivery or not self.config().get('auto_kindle',True):return
         a=self.item(day)
         if a['content_state']!='ready':return

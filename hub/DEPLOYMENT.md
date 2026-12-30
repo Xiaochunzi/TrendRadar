@@ -100,6 +100,8 @@ Tailscale 命令需要管理员/用户权限取决于安装版本。若使用无
 
 ## 中文听报（可选）
 
+每日 Kindle 合刊配置及迁移见 [DAILY_KINDLE.md](DAILY_KINDLE.md)，新环境需启用日程并接好只读 creator 数据库、Summarize 及原 Kindle 发信配置。
+
 音频依赖、网盘授权恢复及上传队列见 [AUDIO.md](AUDIO.md)。
 
 单篇 Kindle 部署、发件邮箱核准及发送恢复见 [KINDLE.md](KINDLE.md)。音频当前默认 MP3＋TXT，运行 setup --audio 安装额外依赖，详见 AUDIO.md。

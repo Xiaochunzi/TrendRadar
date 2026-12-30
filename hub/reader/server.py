@@ -458,6 +458,20 @@ def kindle_service():
 
 async def kindle_api(request):return await kindle_service().api(request)
 
+DAILY_KINDLE_SERVICE = None
+
+def daily_kindle_service():
+    global DAILY_KINDLE_SERVICE
+    if DAILY_KINDLE_SERVICE is None:
+        spec=importlib.util.spec_from_file_location('yuejian_daily_kindle',HERE/'daily_kindle.py')
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        creator_db=os.environ.get('DAILY_KINDLE_CREATOR_DB')
+        if not creator_db and os.environ.get('DLS_DATA_DIR'):creator_db=str(Path(os.environ['DLS_DATA_DIR'])/'sense.sqlite3')
+        DAILY_KINDLE_SERVICE=module.DailyKindle(DATA/'daily-kindle',magazine_service(),nutrition_service(),kindle_service().config,creator_db=creator_db)
+    return DAILY_KINDLE_SERVICE
+
+async def daily_kindle_api(request):return await daily_kindle_service().api(request)
+
 
 NUTRITION_SERVICE = None
 
@@ -477,6 +491,8 @@ def magazine_service():
         spec=importlib.util.spec_from_file_location('yuejian_magazine',HERE/'magazine.py')
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         MAGAZINE_SERVICE=module.Magazine(DATA/'magazine',ai,reports_service(),kindle_config=kindle_service().config)
+        MAGAZINE_SERVICE.daily_bundle=lambda:daily_kindle_service().config()['enabled']
+        MAGAZINE_SERVICE.bundle_status=lambda key:daily_kindle_service().source_status(key)
     return MAGAZINE_SERVICE
 
 async def magazine_api(request):return await magazine_service().api(request)
@@ -681,10 +697,12 @@ async def api(request):
 @contextlib.asynccontextmanager
 async def lifespan(app):
     init(); import_data()
+    daily_kindle_service()
     reports_service().start()
     nutrition_service().start()
     magazine_service().start()
     audio_service().start()
+    daily_kindle_service().start()
     def loop():
         while not STOP.wait(60): import_data()
     thread=threading.Thread(target=loop,daemon=True); thread.start()
@@ -693,13 +711,14 @@ async def lifespan(app):
     STOP.set(); POOL.shutdown(wait=False,cancel_futures=True)
     reports_service().close()
     nutrition_service().close()
+    daily_kindle_service().close()
     magazine_service().close()
     audio_service().close()
     if KINDLE_SERVICE is not None:KINDLE_SERVICE.close()
 
 async def creator_script(request): return FileResponse(HERE/'creators.js',media_type='text/javascript')
 async def creator_style(request): return FileResponse(HERE/'creators.css',media_type='text/css')
-app=Starlette(routes=[Route('/magazine.js',magazine_script),Route('/magazine.css',magazine_style),Route('/api/magazine/{path:path}',magazine_api,methods=['GET','POST']),Route('/api/kindle/{path:path}',kindle_api,methods=['GET','POST']),Route('/',home),Route('/api/audio/{path:path}',audio_api,methods=['GET','POST']),Route('/nutrition.js',nutrition_script),Route('/nutrition.css',nutrition_style),Route('/api/nutrition/{path:path}',nutrition_api,methods=['GET','POST']),Route('/reports.js',research_script),Route('/reports.css',research_style),Route('/api/research/{path:path}',research_api,methods=['GET','POST']),Route('/creators.js',creator_script),Route('/creators.css',creator_style),
+app=Starlette(routes=[Route('/api/daily-kindle/{path:path}',daily_kindle_api,methods=['GET']),Route('/magazine.js',magazine_script),Route('/magazine.css',magazine_style),Route('/api/magazine/{path:path}',magazine_api,methods=['GET','POST']),Route('/api/kindle/{path:path}',kindle_api,methods=['GET','POST']),Route('/',home),Route('/api/audio/{path:path}',audio_api,methods=['GET','POST']),Route('/nutrition.js',nutrition_script),Route('/nutrition.css',nutrition_style),Route('/api/nutrition/{path:path}',nutrition_api,methods=['GET','POST']),Route('/reports.js',research_script),Route('/reports.css',research_style),Route('/api/research/{path:path}',research_api,methods=['GET','POST']),Route('/creators.js',creator_script),Route('/creators.css',creator_style),
     Route('/api/media/{path:path}',media,methods=['GET','POST']),
     Route('/api/{path:path}',api,methods=['GET','POST'])],lifespan=lifespan)
 
