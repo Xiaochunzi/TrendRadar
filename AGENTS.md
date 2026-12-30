@@ -19,6 +19,7 @@
 - `hub/reader`：网页、新闻阅读和公网登录保护。
 - `hub/reader/reports.py` / `ima_source.py`：IMA 研报、每日分析与正文缓存；部署与旧 Hermes 接管先读 `hub/RESEARCH.md`。验收前保持旧任务运行，确认新流程完整后只暂停指定旧任务；不把整个 Hermes 关掉。
 - `hub/reader/nutrition.py` / `nutrition_source.py`：营养阅读；先读 `hub/NUTRITION.md`，只处理新内容，旧历史只用于排重，不改旧 Flomo、不补旧编号。证据不足不出刊；研究记录先落盘再归档，不能用摘要冒充全文。
+- `hub/reader/magazine.py`：三联生活周刊每日选读；先读 `hub/MAGAZINE.md`，优先用文字版，严格保留期号与原题，只基于完整原文写原创讲解。读取与研报共用 IMA 预算，正文缓存私有，不发 Flomo 或百度网盘。
 - `hub/creators`：保留 MIT 许可的博主/转写/Flomo 引擎与适配代码。
 - `hub/config`：去除凭据的公共订阅源与兴趣偏好模板。
 - `local/hub`、`.env.hub`、`output`：本机运行状态，不提交。
