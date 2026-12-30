@@ -35,7 +35,7 @@ os.chmod(DATA, 0o700)
 load_dotenv(ROOT / '.env')
 DB = DATA / 'reader.sqlite3'
 SETTINGS = DATA / 'settings.json'
-CATEGORIES = ['国际头条', '汽车、自动驾驶与 AI', '科技', '科学']
+CATEGORIES = ['汽车、自动驾驶与 AI', '科技', '科学', '国际头条']
 SOURCE_NAMES = {'baidu':'百度热搜','bilibili-hot-search':'哔哩哔哩热搜','cls-hot':'财联社',
                 'douyin':'抖音热榜','ifeng':'凤凰网','thepaper':'澎湃新闻','tieba':'百度贴吧',
                 'toutiao':'今日头条','wallstreetcn-hot':'华尔街见闻','weibo':'微博热搜','zhihu':'知乎'}
@@ -132,16 +132,16 @@ def canonical(url):
 
 def classify(title, feed, tag=''):
     if tag:
-        if tag in ['地缘外交','战争冲突','选举政策','国际经济','公共事件']: return CATEGORIES[0]
-        if tag in ['汽车产业','电动车充电','自动驾驶','智驾监管','AI大模型','AI芯片','机器人']: return CATEGORIES[1]
-        if tag in ['物理天文','航天','生物地球','气候能源材料']: return CATEGORIES[3]
-        return CATEGORIES[2]
-    if re.search(r'\b(ai|artificial intelligence|llm|openai|deepseek|anthropic|autonomous|self.driving|robot|tesla|automotive)\b|大模型|自动驾驶|人工智能|汽车', title, re.I):
+        if tag in ['地缘外交','战争冲突','选举政策','国际经济','公共事件']: return CATEGORIES[3]
+        if tag in ['汽车产业','电动车充电','自动驾驶','智驾监管','AI大模型','AI芯片','机器人']: return CATEGORIES[0]
+        if tag in ['物理天文','航天','生物地球','气候能源材料']: return CATEGORIES[2]
         return CATEGORIES[1]
-    if feed in ('bbc-world','guardian-world','nyt-world'): return CATEGORIES[0]
-    if feed in ('autocar','carscoops','car-and-driver'): return CATEGORIES[1]
-    if feed in ('sciencedaily','phys-org'): return CATEGORIES[3]
-    return CATEGORIES[2]
+    if re.search(r'\b(ai|artificial intelligence|llm|openai|deepseek|anthropic|autonomous|self.driving|robot|tesla|automotive)\b|大模型|自动驾驶|人工智能|汽车', title, re.I):
+        return CATEGORIES[0]
+    if feed in ('bbc-world','guardian-world','nyt-world'): return CATEGORIES[3]
+    if feed in ('autocar','carscoops','car-and-driver'): return CATEGORIES[0]
+    if feed in ('sciencedaily','phys-org'): return CATEGORIES[2]
+    return CATEGORIES[1]
 
 def import_data():
     if not IMPORT_LOCK.acquire(blocking=False): return

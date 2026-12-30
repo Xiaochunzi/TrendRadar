@@ -58,6 +58,13 @@ class ReaderTests(unittest.TestCase):
     def test_tracking_removed_but_meaningful_query_kept(self):
         self.assertEqual(self.m.canonical('https://example.com/a?story=1&utm_source=rss#top'),'https://example.com/a?story=1')
         self.assertNotEqual(self.m.canonical('https://example.com/?id=1'),self.m.canonical('https://example.com/?id=2'))
+    def test_categories_put_international_last_without_changing_classification(self):
+        self.assertEqual(self.m.CATEGORIES,['汽车、自动驾驶与 AI','科技','科学','国际头条'])
+        self.assertEqual(self.m.classify('A diplomacy report','nyt-world'),self.m.CATEGORIES[3])
+        self.assertEqual(self.m.classify('A new AI model','other'),self.m.CATEGORIES[0])
+        self.assertEqual(self.m.classify('A new telescope discovery','phys-org'),self.m.CATEGORIES[2])
+        self.assertEqual(self.m.classify('A technology report','other'),self.m.CATEGORIES[1])
+        self.assertEqual(self.m.classify('A report','other','地缘外交'),self.m.CATEGORIES[3])
     def test_title_translation_is_cached_and_original_survives_restart(self):
         with self.m.connect() as db:
             db.execute("UPDATE articles SET title='AI researchers publish a new report' WHERE id=1")
