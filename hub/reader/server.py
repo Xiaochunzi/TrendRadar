@@ -498,7 +498,7 @@ async def home(request): return FileResponse(HERE/'index.html',headers={'Cache-C
 MEDIA_PATH=re.compile(r'^(creator-settings|creators(?:/[A-Za-z0-9_-]+(?:/scan)?)?|creator-posts(?:/[A-Za-z0-9_-]+/retry)?|'
     r'subscriptions(?:/[A-Za-z0-9_-]+)?|capture/jobs(?:/[A-Za-z0-9_-]+(?:/text|/retry)?)?|'
     r'capture/settings|capture/sessions/[A-Za-z0-9_-]+|analysis/status|analysis/queue|'
-    r'sessions/[A-Za-z0-9_-]+/transcript|integration/status)$')
+    r'sessions/[A-Za-z0-9_-]+/transcript|library|integration/status)$')
 
 async def media(request):
     path=request.path_params['path']
@@ -515,6 +515,7 @@ async def media(request):
         with connect() as db: db.execute('INSERT OR REPLACE INTO media_reads VALUES(?,?)',(key,now() if body.get('read',True) else None))
         return JSONResponse({'ok':True})
     if not MEDIA_PATH.fullmatch(path): return JSONResponse({'error':'不支持的采集操作'},status_code=404)
+    if path=='library' and request.method!='GET':return JSONResponse({'error':'直播内容列表只支持读取'},status_code=405)
     method=request.method;payload=None
     if method=='POST':
         envelope=await request.json(); method=envelope.get('method','POST');payload=envelope.get('payload',{})
@@ -532,10 +533,10 @@ async def media(request):
     if path.endswith('/text') or path.endswith('/transcript'):
         return JSONResponse({'text':result.text})
     data=result.json()
-    if request.method=='GET' and path in ('creator-posts','capture/jobs'):
+    if request.method=='GET' and path in ('creator-posts','capture/jobs','library'):
         with connect() as db:
             for entry in data.get('items',[]):
-                key=('session:'+entry['session_id']) if entry.get('session_id') else (
+                key=('session:'+entry['id']) if path=='library' else ('session:'+entry['session_id']) if entry.get('session_id') else (
                     'post:'+entry['aweme_id'] if entry.get('aweme_id') else 'job:'+entry['id'])
                 row=db.execute('SELECT read_at FROM media_reads WHERE source_key=?',(key,)).fetchone()
                 entry['reader_key']=key;entry['read_at']=row[0] if row else None

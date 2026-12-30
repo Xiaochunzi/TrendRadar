@@ -236,6 +236,22 @@ class ReaderTests(unittest.TestCase):
             self.assertEqual(response.status_code,200);self.assertEqual(response.json()['job_id'],'mock-only')
             self.assertEqual(self.m.item(1)['read_at'],before)
 
+    def test_live_library_is_read_only_and_uses_session_read_state(self):
+        from starlette.testclient import TestClient
+        client=TestClient(self.m.app,base_url='http://localhost')
+        with self.m.connect() as db:db.execute('INSERT INTO media_reads VALUES(?,?)',('session:live-1','already-read'))
+        response=Mock(ok=True);response.json.return_value={'items':[{'id':'live-1','transcript_available':True}],'total':1}
+        session=Mock();session.request.return_value=response
+        with patch.object(self.m.requests,'Session',return_value=session):
+            result=client.get('/api/media/library?limit=12&offset=0')
+            self.assertEqual(result.status_code,200)
+            entry=result.json()['items'][0]
+            self.assertEqual(entry['reader_key'],'session:live-1');self.assertEqual(entry['read_at'],'already-read')
+            self.assertEqual(session.request.call_args.args[0],'GET')
+            self.assertEqual(session.request.call_args.args[1],'http://127.0.0.1:8789/api/library')
+            rejected=client.post('/api/media/library',json={},headers={'X-Reader-Token':self.m.TOKEN})
+            self.assertEqual(rejected.status_code,405);self.assertEqual(session.request.call_count,1)
+
     def test_private_addresses_and_fake_webhooks_rejected(self):
         with self.assertRaises(ValueError): self.m.public_url('http://127.0.0.1/secret')
         for url in ['http://flomoapp.com/iwh/a','https://evil.test/iwh/a','https://flomoapp.com.evil.test/iwh/a']:
