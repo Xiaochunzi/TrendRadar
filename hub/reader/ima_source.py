@@ -6,12 +6,26 @@ import re
 import shutil
 import subprocess
 import tempfile
+import sys
+import threading
+import time
+from types import SimpleNamespace
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
 import requests
 
 SHANGHAI = dt.timezone(dt.timedelta(hours=8))
 TRACKS = ('智能驾驶', '汽车', '芯片', 'AI')
+# Both readers load this file under different module names. Share one process-wide gate.
+PACING=sys.modules.setdefault('_yuejian_ima_pacing',SimpleNamespace(lock=threading.Lock(),next_at=0.0,cooldown_until=0.0))
+
+
+def retry_delay(value):
+    try:return max(60,float(value))
+    except (ValueError,TypeError):
+        try:return max(60,(parsedate_to_datetime(value)-dt.datetime.now(dt.timezone.utc)).total_seconds())
+        except (ValueError,TypeError,OverflowError):return 60
 
 
 class IMAError(ValueError):
@@ -67,15 +81,28 @@ class IMASource:
         if not cid or not key:
             raise IMAError('请在本机配置 IMA_CLIENT_ID 和 IMA_API_KEY')
         try:
-            r = self.session.post('https://ima.qq.com/openapi/wiki/v1/'+method,
-                headers={'ima-openapi-clientid':cid,'ima-openapi-apikey':key,
-                         'ima-openapi-ctx':'skill_version=unknown'},json=body,timeout=(15,90))
+            with PACING.lock:
+                clock=time.monotonic()
+                if clock<PACING.cooldown_until:raise IMAError('IMA 请求被限流，正在冷却，请稍后重试')
+                wait=max(0,PACING.next_at-clock)
+                if wait:time.sleep(wait)
+                PACING.next_at=time.monotonic()+2
+                r = self.session.post('https://ima.qq.com/openapi/wiki/v1/'+method,
+                    headers={'ima-openapi-clientid':cid,'ima-openapi-apikey':key,
+                             'ima-openapi-ctx':'skill_version=unknown'},json=body,timeout=(15,90))
+                if r.status_code==429:
+                    PACING.cooldown_until=time.monotonic()+retry_delay(r.headers.get('Retry-After'))
+                    raise IMAError('IMA 返回限流，已按 Retry-After 暂停请求，请稍后重试')
             r.raise_for_status()
             result = r.json()
+        except IMAError:raise
         except (requests.RequestException, ValueError):
             raise IMAError('IMA 接口暂时不可用，请稍后检查') from None
         if result.get('code') != 0:
             msg = str(result.get('msg',''))
+            if any(word in msg.lower() for word in ('频率','频繁','限流','rate limit','too many requests')):
+                with PACING.lock:PACING.cooldown_until=time.monotonic()+60
+                raise IMAError('IMA 返回请求频率限制，已暂停请求至少 60 秒')
             if '上限' in msg or 'quota' in msg.lower():
                 raise IMAError('IMA 今日资料读取额度已用完，明天继续', quota=True)
             raise IMAError('IMA 无法读取这份资料（错误码 '+str(result.get('code'))+'），请在 IMA 内核实权限')

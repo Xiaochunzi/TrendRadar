@@ -84,7 +84,7 @@ class Reports:
         c.setdefault('report_root',os.environ.get('IMA_REPORT_ROOT','folder_7392377530491008'))
         c.setdefault('legacy_runs',os.environ.get('IMA_LEGACY_RUNS',''))
         c.setdefault('hour',7)
-        c['daily_fetch_limit']=max(0,min(15,int(c.get('daily_fetch_limit',6))))
+        c['daily_fetch_limit']=max(0,min(100,int(c.get('daily_fetch_limit',30))))
         c.setdefault('reader_url',os.environ.get('READER_PUBLIC_URL','http://localhost:8080'))
         return c
 

@@ -29,6 +29,35 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(reports.source.category('半导体材料年度策略'),'芯片')
         self.assertEqual(reports.source.category('城市NOA系统报告'),'智能驾驶')
 
+    def test_daily_budget_can_exceed_old_fifteen_cap(self):
+        self.config(daily_fetch_limit=30)
+        self.assertEqual(self.m.config()['daily_fetch_limit'],30)
+        self.config(daily_fetch_limit=1000)
+        self.assertEqual(self.m.config()['daily_fetch_limit'],100)
+
+    def test_ima_rate_limit_cools_down_without_marking_daily_quota(self):
+        src=reports.source;api=src.IMASource('kb','root')
+        api.credentials=Mock(return_value=('client','private'))
+        response=Mock(status_code=429,headers={'Retry-After':'120'})
+        api.session.post=Mock(return_value=response)
+        with patch.object(src,'PACING',src.SimpleNamespace(lock=src.threading.Lock(),next_at=0.0,cooldown_until=0.0)):
+            with self.assertRaises(src.IMAError) as error:api.call('get_media_info',{})
+            self.assertFalse(error.exception.quota)
+            with self.assertRaisesRegex(src.IMAError,'冷却'):api.call('get_media_info',{})
+            self.assertEqual(api.session.post.call_count,1)
+            self.assertGreater(src.PACING.cooldown_until-src.time.monotonic(),110)
+
+    def test_ima_requests_are_spaced_and_successful(self):
+        src=reports.source;api=src.IMASource('kb','root')
+        api.credentials=Mock(return_value=('client','private'))
+        response=Mock(status_code=200);response.json.return_value={'code':0,'data':{'ok':True}}
+        api.session.post=Mock(return_value=response)
+        with patch.object(src,'PACING',src.SimpleNamespace(lock=src.threading.Lock(),next_at=0.0,cooldown_until=0.0)),patch.object(src.time,'sleep') as sleep:
+            self.assertEqual(api.call('get_media_info',{}),{'ok':True})
+            api.call('get_media_info',{})
+            self.assertEqual(sleep.call_count,1)
+            self.assertGreater(sleep.call_args.args[0],1.8)
+
     def test_shared_budget_preserves_magazine_reservation_without_increasing_total(self):
         self.config(daily_fetch_limit=2,magazine_reserved_reads=1)
         with self.m.connect() as db:
