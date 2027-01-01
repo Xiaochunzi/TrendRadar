@@ -12,6 +12,10 @@
 
 旧三联 outbox 中 accepted、uncertain 或发送中的文章不会再次加入合刊。此前已发送内容不因迁移重新发送。
 
+合刊缺少三联或营养时，目录显示对应内容日期的实际出刊状态和原因，区分已在旧邮件处理、IMA 预算不足、选文或全文核验未通过、尚无当日任务记录。原因随合刊快照冻结，后续状态变化不改动已发送文件。
+
+研报和三联共享 IMA 读取总预算。两栏同时启用时，在 `READER_DATA/research/config.json` 设置 `"magazine_reserved_reads":2`，为三联每天最多尝试的两份期刊预留额度；例如总预算 6 次时，研报最多先用 4 次，三联申请后仍受 6 次总上限约束。默认预留为 0，单独使用研报无需预留。缓存读取不占额度，失败的真实读取尝试仍占额度；不得删掉当天 fetches 来重置预算。关闭三联时应将预留设回 0。
+
 ## 配置和迁移
 
 先按 KINDLE.md 配好 Kindle 地址与 SMTP，按 SUMMARIES.md 安装 pinned steipete/summarize 0.31.2，继续使用本机 DeepSeek/kakouai 的 AI_API_BASE、AI_API_KEY、AI_MODEL。核心环境依赖不变。

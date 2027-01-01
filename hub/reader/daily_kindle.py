@@ -65,7 +65,7 @@ def epub(path,article,summary,body):
     overview='<h1>'+escape(title)+'</h1><p>内容日期：'+escape(snapshot['content_day'])+'；截稿：'+escape(snapshot['cutoff'])+'</p><p>未完成内容顺延；AI 总结需对照原文，语音转写可能有识别错误。营养建议不能替代个体医疗建议。</p>'
     for index,(group,children) in enumerate(entries):
         overview+='<h2 id="group-'+str(index)+'">'+group+'</h2>'
-        overview+=(''.join('<p><a href="'+name+'">'+escape(label)+'</a></p>' for name,label,_ in children) if children else '<p>本期没有新增且已准备完成的内容。</p>')
+        overview+=(''.join('<p><a href="'+name+'">'+escape(label)+'</a></p>' for name,label,_ in children) if children else '<p>'+escape(snapshot.get('source_notes',{}).get(group,'本期没有新增且已准备完成的内容。'))+'</p>')
     if snapshot.get('deferred'):overview+='<p>另有 '+str(len(snapshot['deferred']))+' 条内容未通过总结或完整性检查，保留待后续重试。</p>'
     front='<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>本期目录</title></head><body>'+overview+'</body></html>'
     navrows='<li><a href="index.xhtml">本期目录</a></li>';points=[];order=0
@@ -184,6 +184,21 @@ class DailyKindle:
             items.append({'key':key,'group':GROUPS[2],'title':(a['author'] or '订阅博主')+'｜'+(a['title'] or '直播文字稿'),'source':('直播' if a['kind']=='live' else '博主视频')+' · '+a['ended_at'],'url':a['source_url'],'original':original,'note':'已完成的语音转写文字稿，可能有识别错误；AI 总结不代表事实核查。'})
         return items
 
+    def source_notes(self,content_day,items):
+        notes={}
+        for group,service in ((GROUPS[0],self.magazine),(GROUPS[1],self.nutrition)):
+            if any(x['group']==group for x in items):continue
+            with service.connect() as db:
+                run=db.execute('SELECT state,detail FROM runs WHERE day=?',(content_day,)).fetchone()
+                published=db.execute('SELECT day FROM editions WHERE day=?',(content_day,)).fetchone()
+            if published:
+                notes[group]='内容日期 '+content_day+' 的文章已在此前单篇邮件或合刊中处理，未重复加入。'
+            elif run:
+                notes[group]='内容日期 '+content_day+' 未出刊：'+str(run['detail'])[:1000]+'。后续通过检查的新内容会纳入后续合刊。'
+            else:
+                notes[group]='内容日期 '+content_day+' 尚无已发布文章，也没有当日生成记录，请检查栏目日程。'
+        return notes
+
     def prepare(self,day,cutoff):
         c=self.config()
         with self.connect() as db:
@@ -199,6 +214,7 @@ class DailyKindle:
                     deferred.append({'key':item['key'],'reason':'文字稿总结尚未通过核验，顺延'});continue
             ready.append(item)
         snapshot={'delivery_day':day,'content_day':str(dt.date.fromisoformat(day)-dt.timedelta(days=1)),'cutoff':cutoff.isoformat(),'items':ready,'deferred':deferred,'created_at':stamp()}
+        snapshot['source_notes']=self.source_notes(snapshot['content_day'],ready)
         if not ready:raise ValueError('没有可发送的新内容；未通过检查的内容保留到后续一期')
         # Validate before reserving any source. No truncation and no multiple attachments.
         epub(self.data/'preview.epub',{'title':'阅见日报 · '+snapshot['content_day'],'snapshot':snapshot},'', '')

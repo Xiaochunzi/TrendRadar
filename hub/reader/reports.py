@@ -182,12 +182,17 @@ class Reports:
         if item['text']: return item['text']
         c=self.config();day=today()
         with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
             count=db.execute('SELECT count(*) FROM fetches WHERE day=?',(day,)).fetchone()[0]
             previous=db.execute('SELECT state FROM fetches WHERE day=? AND report_id=?',(day,mid)).fetchone()
             quota=db.execute('SELECT value FROM meta WHERE key=?',('quota:'+day,)).fetchone()
             if quota: raise source.IMAError('IMA 今日资料额度已用完，明天再读取',quota=True)
             if previous: raise ValueError('这份报告今天已经尝试读取，失败资料明天重试')
             if count>=c['daily_fetch_limit']: raise ValueError('已达到阅见今日读取预算，明天继续；缓存正文仍可阅读')
+            reserved=max(0,min(c['daily_fetch_limit'],int(c.get('magazine_reserved_reads',0))))
+            used=db.execute("SELECT count(*) FROM fetches WHERE day=? AND report_id LIKE 'magazine:%'",(day,)).fetchone()[0]
+            if count>=c['daily_fetch_limit']-max(0,reserved-used):
+                raise ValueError('今日剩余 IMA 读取预算已为三联选读预留；缓存研报仍可阅读')
             # Commit reservation before network access, shared by manual reads and scheduled jobs.
             db.execute('INSERT INTO fetches VALUES(?,?,?)',(day,mid,'reserved'))
         api=api or source.IMASource(c['knowledge_base_id'],c['report_root'])

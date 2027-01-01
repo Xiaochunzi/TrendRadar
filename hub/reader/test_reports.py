@@ -28,6 +28,18 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(reports.source.category('汽车电驱年度策略'),'汽车')
         self.assertEqual(reports.source.category('半导体材料年度策略'),'芯片')
         self.assertEqual(reports.source.category('城市NOA系统报告'),'智能驾驶')
+
+    def test_shared_budget_preserves_magazine_reservation_without_increasing_total(self):
+        self.config(daily_fetch_limit=2,magazine_reserved_reads=1)
+        with self.m.connect() as db:
+            db.execute('INSERT INTO fetches VALUES(?,?,?)',(reports.today(),'other-report','cached'))
+        api=Mock()
+        with self.assertRaisesRegex(ValueError,'预留'):self.m.acquire(self.mid,api)
+        api.fetch.assert_not_called()
+        with self.m.connect() as db:
+            db.execute('INSERT INTO fetches VALUES(?,?,?)',(reports.today(),'magazine:issue','cached'))
+        with self.assertRaisesRegex(ValueError,'预算'):self.m.acquire(self.mid,api)
+        api.fetch.assert_not_called()
     def test_cache_and_ai_do_not_mark_person_read(self):
         quote='公司本年度出货数量增长，但报告未提供可比测试条件。'
         other='研究报告同时提示客户集中度和生产交付仍存在不确定性。'

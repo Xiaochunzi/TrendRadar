@@ -21,9 +21,11 @@ class DailyTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name)
         self.mag=self.root/'mag.sqlite3';self.nut=self.root/'nut.sqlite3';self.cre=self.root/'cre.sqlite3'
         with sqlite3.connect(self.mag) as db:
+            db.execute('CREATE TABLE runs(day TEXT,state TEXT,detail TEXT)')
             db.execute("CREATE TABLE editions(day TEXT,article_title TEXT,issue_title TEXT,body TEXT,original TEXT,proof_report TEXT,content_state TEXT,created_at TEXT DEFAULT '2026-12-30T18:00:00+08:00')")
             db.execute('INSERT INTO editions(day,article_title,issue_title,body,original,proof_report,content_state) VALUES(?,?,?,?,?,?,?)',('2026-12-30','三联文章','第50期','## 总结\n忠实总结。'*30,'原文 <script> & 内容\n'*100,json.dumps({'complete':True,'reviewed':4,'paragraphs':4}),'ready'))
         with sqlite3.connect(self.nut) as db:
+            db.execute('CREATE TABLE runs(day TEXT,state TEXT,detail TEXT)')
             db.execute("CREATE TABLE editions(day TEXT,doi TEXT,title TEXT,body TEXT,paper TEXT,quality TEXT,created_at TEXT DEFAULT '2026-12-30T18:00:00+08:00')")
             db.execute('INSERT INTO editions(day,doi,title,body,paper,quality) VALUES(?,?,?,?,?,?)',('2026-12-30','10.example/a','营养文章','核验后的营养解读。'*60,json.dumps({'url':'https://example.com/paper'}),'中等'))
         with sqlite3.connect(self.cre) as db:
@@ -104,6 +106,21 @@ class DailyTests(unittest.TestCase):
         with self.service.delivery.connect() as db:db.execute("INSERT INTO jobs(id,article_id,recipient,state) VALUES('uncertain',20261231,'test@kindle.com','uncertain')")
         self.service.tick(self.cutoff)
         self.assertFalse(self.service.busy);self.assertFalse(self.sent)
+
+    def test_missing_sections_explain_generation_blockers_and_preserve_day(self):
+        with sqlite3.connect(self.mag) as db:
+            db.execute('DELETE FROM editions')
+            db.execute('INSERT INTO runs VALUES(?,?,?)',('2026-12-30','blocked','IMA 预算已用完'))
+        with sqlite3.connect(self.nut) as db:
+            db.execute('DELETE FROM editions')
+            db.execute('INSERT INTO runs VALUES(?,?,?)',('2026-12-30','blocked','全文核验未达到营养选文门槛'))
+            db.execute('INSERT INTO runs VALUES(?,?,?)',('2026-12-31','running','今天的新任务'))
+        snapshot=self.service.prepare('2026-12-31',self.cutoff)
+        self.assertIn('IMA 预算',snapshot['source_notes'][m.GROUPS[0]])
+        self.assertIn('全文核验',snapshot['source_notes'][m.GROUPS[1]])
+        self.assertNotIn('今天的新任务',snapshot['source_notes'][m.GROUPS[1]])
+        with zipfile.ZipFile(self.service.data/'preview.epub') as z:
+            self.assertIn('IMA 预算',z.read('OEBPS/index.xhtml').decode())
 
     def test_missing_creator_source_does_not_freeze_incomplete_book(self):
         self.service.creator_db=self.root/'missing'
